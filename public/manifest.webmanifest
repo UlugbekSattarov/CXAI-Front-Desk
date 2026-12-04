@@ -1,0 +1,10 @@
+{
+  "name": "CXAI Front Desk",
+  "short_name": "Front Desk",
+  "start_url": "/reception",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#111214",
+  "theme_color": "#0b2a3a",
+  "icons": [{ "src": "/icon.png", "sizes": "512x512", "type": "image/png" }]
+}
