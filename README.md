@@ -6,13 +6,13 @@ CXAI's own visitor sign-in system for the NCRi / CXAi office at 5060 Spectrum Wa
 - **Dashboard** (`/visits`): reception staff and admins see who is on site, today's timeline and any date range. They can also open a visit for notes and edits, sign people in or out, pre-register visitors, export CSV, print an evacuation roll call, and manage people, notices, users and the audit log.
 - **Emails**: the host gets an arrival email with the visitor's photo, and the visitor gets a thank-you email with their signed notices as a PDF.
 
-Everything runs on free plans: Cloudflare Pages (website), Supabase (database, logins, photos), Resend (email).
+Everything runs on free plans: Cloudflare (website), Supabase (database, logins, photos), Resend (email).
 
 ## How it fits together
 
 | Part | Where | Code |
 | --- | --- | --- |
-| Web app (dashboard and reception screen) | Cloudflare Pages | `src/` (React + Vite) |
+| Web app (dashboard and reception screen) | Cloudflare Workers (static site) | `src/` (React + Vite) |
 | Database, security rules, kiosk functions | Supabase | `supabase/migrations/0001_init.sql`, `supabase/seed.sql` |
 | Emails | Supabase Edge Function + Resend | `supabase/functions/visit-notify` |
 | Inviting users | Supabase Edge Function | `supabase/functions/invite-user` |
@@ -37,11 +37,12 @@ The security rules live in the database, so they hold even if someone pokes at t
 4. **Authentication > Users > Add user**: create your own admin login (email + password, tick "Auto confirm"). The first user is made an administrator automatically.
 5. **Project settings > API**: copy the **Project URL** and the **anon public** key for step 2.
 
-### 2. Cloudflare Pages (website)
-1. Create a free account at cloudflare.com. Go to **Workers & Pages > Create > Pages > Connect to Git** and pick this repository.
-2. Build command `npm run build`, output folder `dist`.
-3. Add environment variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` from step 1.5, then deploy.
-4. In Supabase, **Authentication > URL Configuration**: set the Site URL to your Pages address (for example `https://cxai-front-desk.pages.dev`) and add `https://cxai-front-desk.pages.dev/*` to the redirect URLs.
+### 2. Cloudflare (website)
+1. Create a free account at cloudflare.com and verify your email.
+2. **Compute > Workers & Pages > Create application > Import a repository**, connect GitHub and pick this repository.
+3. Keep the build command `npm run build` and the deploy command `npx wrangler deploy`, then click **Deploy**. `wrangler.jsonc` tells Cloudflare to serve the `dist` folder.
+4. The Supabase URL and anon key are in `.env.production`. They're public by design (the database rules decide what they can do). If you move to a different Supabase project, change them there.
+5. In Supabase, **Authentication > URL Configuration**: set the Site URL to your site's address (for example `https://cxai-front-desk.<your-name>.workers.dev`) and add the same address followed by `/*` to the redirect URLs.
 
 ### 3. Emails (Resend)
 1. Create a free account at resend.com and add the domain `cxai.com`. Your IT team adds the DNS records Resend shows. Until then, emails only reach the address you signed up to Resend with.
