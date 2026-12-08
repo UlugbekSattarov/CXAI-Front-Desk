@@ -1,0 +1,9 @@
+// Cloudflare Workers settings: serve the built site from dist/ as static files.
+{
+  "name": "cxai-front-desk",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}
