@@ -88,7 +88,8 @@ export default function Kiosk() {
     setConfirmCancel(false);
     setError(null);
     setStep({ k: "welcome" });
-  }, []);
+    loadLists(); // pick up staff or notice changes made on the dashboard
+  }, [loadLists]);
 
   useEffect(() => {
     loadLists();
