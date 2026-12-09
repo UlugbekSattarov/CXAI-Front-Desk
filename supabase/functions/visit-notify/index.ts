@@ -18,18 +18,30 @@ const json = (body: unknown, status = 200) =>
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
+// Newer Supabase projects may only provide the new-style keys, so fall back to them.
+function envKey(legacy: string, list: string): string {
+  const v = Deno.env.get(legacy);
+  if (v) return v;
+  try {
+    const keys = JSON.parse(Deno.env.get(list) ?? "{}") as Record<string, string>;
+    return keys.default ?? Object.values(keys)[0] ?? "";
+  } catch {
+    return "";
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const url = Deno.env.get("SUPABASE_URL")!;
-    const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const service = envKey("SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEYS");
     const resendKey = Deno.env.get("RESEND_API_KEY");
     const from = Deno.env.get("EMAIL_FROM") ?? "CXAI Front Desk <onboarding@resend.dev>";
     const siteUrl = Deno.env.get("SITE_URL") ?? "";
     if (!resendKey) return json({ skipped: "RESEND_API_KEY is not set" });
 
     // Only signed-in tablet or staff accounts may trigger emails.
-    const caller = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    const caller = createClient(url, envKey("SUPABASE_ANON_KEY", "SUPABASE_PUBLISHABLE_KEYS"), {
       global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } },
     });
     const { data: role } = await caller.rpc("my_role");
