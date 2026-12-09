@@ -1,0 +1,218 @@
+// Visitor badge, drawn as a black-and-white picture sized for a Brother
+// 62 mm label (62 x 100 mm at 300 dpi). The picture is printer-agnostic:
+// the Android app sends it to the printer, a browser can print it as an image.
+import QRCode from "qrcode";
+
+export interface BadgeInfo {
+  visitId: string;
+  fullName: string;
+  company?: string;
+  hostName?: string;
+  siteName?: string;
+  signedInAt: Date;
+  photoUrl?: string | null;
+}
+
+export const BADGE_MM = { width: 100, height: 62 };
+const DPI = 300;
+const W = Math.round((BADGE_MM.width / 25.4) * DPI); // 1181
+const H = Math.round((BADGE_MM.height / 25.4) * DPI); // 732
+const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+
+function loadImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    if (!src.startsWith("blob:") && !src.startsWith("data:")) img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+// Shrink the font until the text fits the width, with a floor.
+function fit(ctx: CanvasRenderingContext2D, text: string, weight: number, size: number, min: number, maxW: number) {
+  let s = size;
+  do {
+    ctx.font = `${weight} ${s}px ${FONT}`;
+    if (ctx.measureText(text).width <= maxW) return s;
+    s -= 2;
+  } while (s > min);
+  return s;
+}
+
+function ellipsis(ctx: CanvasRenderingContext2D, text: string, maxW: number) {
+  if (ctx.measureText(text).width <= maxW) return text;
+  let t = text;
+  while (t.length > 1 && ctx.measureText(t + "…").width > maxW) t = t.slice(0, -1);
+  return t + "…";
+}
+
+// Draw a photo cropped to a square, in grey (thermal printers are one colour).
+function drawPhoto(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, size: number) {
+  const s = Math.min(img.naturalWidth, img.naturalHeight);
+  const sx = (img.naturalWidth - s) / 2;
+  const sy = (img.naturalHeight - s) / 2;
+  ctx.save();
+  ctx.filter = "grayscale(1) contrast(1.15) brightness(1.05)";
+  ctx.drawImage(img, sx, sy, s, s, x, y, size, size);
+  ctx.restore();
+}
+
+export async function drawBadge(info: BadgeInfo): Promise<HTMLCanvasElement> {
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#000";
+  ctx.textBaseline = "alphabetic";
+
+  const pad = 40;
+
+  // Top: logo left, VISITOR tag right.
+  const logo = await loadImage("/logo.png");
+  const topH = 96;
+  if (logo) {
+    const h = 76;
+    const w = (logo.naturalWidth / logo.naturalHeight) * h;
+    ctx.save();
+    ctx.filter = "grayscale(1) contrast(1.3)";
+    ctx.drawImage(logo, pad, pad - 6, w, h);
+    ctx.restore();
+  }
+  ctx.font = `800 52px ${FONT}`;
+  const tag = "VISITOR";
+  const tagW = ctx.measureText(tag).width + 48;
+  ctx.fillRect(W - pad - tagW, pad - 8, tagW, 80);
+  ctx.fillStyle = "#fff";
+  ctx.fillText(tag, W - pad - tagW + 24, pad + 52);
+  ctx.fillStyle = "#000";
+
+  // Divider.
+  const lineY = pad + topH;
+  ctx.fillRect(pad, lineY, W - pad * 2, 4);
+
+  // Photo (left) and QR (bottom right).
+  const bodyTop = lineY + 30;
+  const photoSize = Math.min(H - bodyTop - pad, 400);
+  let textX = pad;
+  if (info.photoUrl) {
+    const photo = await loadImage(info.photoUrl);
+    if (photo) {
+      drawPhoto(ctx, photo, pad, bodyTop, photoSize);
+      ctx.lineWidth = 4;
+      ctx.strokeRect(pad, bodyTop, photoSize, photoSize);
+      textX = pad + photoSize + 36;
+    }
+  }
+  const qrSize = 180;
+  const qr = document.createElement("canvas");
+  await QRCode.toCanvas(qr, `cxai-visit:${info.visitId}`, {
+    width: qrSize,
+    margin: 0,
+    errorCorrectionLevel: "M",
+  });
+  ctx.drawImage(qr, W - pad - qrSize, H - pad - qrSize, qrSize, qrSize);
+
+  // Text block.
+  const textW = W - pad - textX;
+  let y = bodyTop + 10;
+
+  const name = info.fullName.trim() || "Visitor";
+  const nameSize = fit(ctx, name, 800, 92, 50, textW);
+  ctx.font = `800 ${nameSize}px ${FONT}`;
+  // Long names wrap to two lines at the smallest size.
+  const words = name.split(/\s+/);
+  if (ctx.measureText(name).width > textW && words.length > 1) {
+    const first = words.slice(0, Math.ceil(words.length / 2)).join(" ");
+    const rest = words.slice(Math.ceil(words.length / 2)).join(" ");
+    y += nameSize;
+    ctx.fillText(ellipsis(ctx, first, textW), textX, y);
+    y += nameSize + 4;
+    ctx.fillText(ellipsis(ctx, rest, textW), textX, y);
+  } else {
+    y += nameSize;
+    ctx.fillText(ellipsis(ctx, name, textW), textX, y);
+  }
+
+  if (info.company?.trim()) {
+    ctx.font = `500 ${fit(ctx, info.company.trim(), 500, 52, 36, textW)}px ${FONT}`;
+    y += 66;
+    ctx.fillText(ellipsis(ctx, info.company.trim(), textW), textX, y);
+  }
+
+  // Lower lines sit left of the QR code: who they're visiting, then the date.
+  const lowW = W - pad - qrSize - 24 - textX;
+  const d = info.signedInAt;
+  const when = `${d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })} · ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+  let ly = H - pad - 6;
+  ctx.font = `500 ${fit(ctx, when, 500, 38, 28, lowW)}px ${FONT}`;
+  ctx.fillText(ellipsis(ctx, when, lowW), textX, ly);
+  if (info.hostName) {
+    ly -= 62;
+    ctx.font = `700 ${fit(ctx, info.hostName, 700, 46, 30, lowW)}px ${FONT}`;
+    ctx.fillText(ellipsis(ctx, info.hostName, lowW), textX, ly);
+    ly -= 52;
+    ctx.font = `600 30px ${FONT}`;
+    ctx.fillText("VISITING", textX, ly);
+  }
+
+  return c;
+}
+
+export async function badgePng(info: BadgeInfo): Promise<string> {
+  return (await drawBadge(info)).toDataURL("image/png");
+}
+
+// Native printing comes from the Android app once a printer is connected.
+// Until then this reports false and nothing is printed.
+interface BadgePrinterPlugin {
+  print(options: { image: string; widthMm: number; heightMm: number }): Promise<void>;
+  isReady(): Promise<{ ready: boolean }>;
+}
+function nativePrinter(): BadgePrinterPlugin | null {
+  const cap = (window as unknown as { Capacitor?: { Plugins?: Record<string, unknown>; isNativePlatform?: () => boolean } }).Capacitor;
+  const p = cap?.Plugins?.BadgePrinter as BadgePrinterPlugin | undefined;
+  return cap?.isNativePlatform?.() && p ? p : null;
+}
+
+export async function printerReady(): Promise<boolean> {
+  const p = nativePrinter();
+  if (!p) return false;
+  try {
+    return (await p.isReady()).ready;
+  } catch {
+    return false;
+  }
+}
+
+export async function printBadgeNative(png: string): Promise<boolean> {
+  const p = nativePrinter();
+  if (!p) return false;
+  await p.print({ image: png, widthMm: BADGE_MM.width, heightMm: BADGE_MM.height });
+  return true;
+}
+
+// Browser fallback: print the badge picture at label size from a hidden frame.
+export function printBadgeInBrowser(png: string) {
+  const f = document.createElement("iframe");
+  f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+  document.body.appendChild(f);
+  const d = f.contentDocument!;
+  d.open();
+  d.write(`<!doctype html><html><head><title>Visitor badge</title><style>
+    @page { size: ${BADGE_MM.width}mm ${BADGE_MM.height}mm; margin: 0 }
+    html, body { margin: 0 }
+    img { width: ${BADGE_MM.width}mm; height: ${BADGE_MM.height}mm; display: block }
+  </style></head><body><img src="${png}"></body></html>`);
+  d.close();
+  const img = d.querySelector("img")!;
+  const go = () => {
+    f.contentWindow!.focus();
+    f.contentWindow!.print();
+    setTimeout(() => f.remove(), 60_000);
+  };
+  if (img.complete) go();
+  else img.onload = go;
+}

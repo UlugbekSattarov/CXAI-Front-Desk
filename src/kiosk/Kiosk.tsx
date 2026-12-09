@@ -4,6 +4,7 @@ import { useAuth } from "../lib/auth";
 import { errorText, time } from "../lib/format";
 import SignaturePad from "../components/SignaturePad";
 import Camera from "../components/Camera";
+import { badgePng, printBadgeInBrowser, printBadgeNative, printerReady } from "../lib/badge";
 import "./kiosk.css";
 
 interface KHost { id: string; full_name: string; job_title: string }
@@ -21,7 +22,7 @@ type Step =
   | { k: "notice"; i: number }
   | { k: "photo" }
   | { k: "saving" }
-  | { k: "done-in" }
+  | { k: "done-in"; badge: string | null; printed: boolean }
   | { k: "signout" }
   | { k: "done-out"; at: string };
 
@@ -119,7 +120,7 @@ export default function Kiosk() {
 
   useEffect(() => {
     if (step.k === "done-in" || step.k === "done-out") {
-      const t = window.setTimeout(reset, 6000);
+      const t = window.setTimeout(reset, step.k === "done-in" && step.badge ? 15000 : 6000);
       return () => clearTimeout(t);
     }
   }, [step, reset]);
@@ -179,7 +180,24 @@ export default function Kiosk() {
       if (error) throw error;
       // Emails go out in the background; a failure here never blocks the visitor.
       supabase.functions.invoke("visit-notify", { body: { visit_id: data } }).catch(() => {});
-      setStep({ k: "done-in" });
+      // The badge is drawn here; the Android app prints it if a printer is connected.
+      let badge: string | null = null;
+      let printed = false;
+      try {
+        badge = await badgePng({
+          visitId: String(data),
+          fullName: draft.fullName,
+          company: draft.company,
+          hostName,
+          siteName: site?.name,
+          signedInAt: new Date(),
+          photoUrl: photo ? URL.createObjectURL(photo) : draft.photoPreview,
+        });
+        if (await printerReady()) printed = await printBadgeNative(badge);
+      } catch {
+        /* a badge problem never blocks the sign-in */
+      }
+      setStep({ k: "done-in", badge, printed });
     } catch (e) {
       setError(`Sorry, that didn't save: ${errorText(e)}. Please try again or ask reception.`);
       setStep({ k: "photo" });
@@ -350,7 +368,16 @@ export default function Kiosk() {
 
       {step.k === "done-in" && (
         <Done title={`Thanks, ${draft.fullName.split(" ")[0]}. You're signed in.`}>
-          {hostName ? `We've let ${hostName} know you're here.` : "Reception will be with you shortly."} Please wear your pass at all times.
+          {hostName ? `We've let ${hostName} know you're here.` : "Reception will be with you shortly."}{" "}
+          {step.printed ? "Your badge is printing. Please wear it at all times." : "Please wear your badge at all times."}
+          {step.badge && (
+            <span className="k-badge">
+              <img src={step.badge} alt="Your visitor badge" />
+              {!step.printed && !isNativeApp() && (
+                <button className="k-btn" onClick={() => printBadgeInBrowser(step.badge!)}>Print badge</button>
+              )}
+            </span>
+          )}
         </Done>
       )}
 
@@ -507,4 +534,8 @@ function SignOut({ onDone }: { onDone: (at: string) => void }) {
       {error && <p className="k-err">{error}</p>}
     </Screen>
   );
+}
+
+function isNativeApp() {
+  return Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
 }

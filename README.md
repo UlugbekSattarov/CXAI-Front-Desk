@@ -60,6 +60,16 @@ In GitHub, **Settings > Secrets and variables > Actions**: add `SUPABASE_URL` an
 3. Chrome menu > **Add to Home screen**. Open it from the home screen: it runs full screen in landscape.
 4. Allow the camera when asked. For a locked-down kiosk, use Android's **Screen pinning** (Settings > Security > App pinning).
 
+### 5b. Android app (optional, instead of Chrome)
+The `android/` folder wraps the reception screen in an Android app. GitHub builds it on every change and publishes it at **Releases > android-latest** (`cxai-front-desk.apk`).
+1. On the tablet, open that release page in Chrome and download `cxai-front-desk.apk`.
+2. Open it and allow "Install unknown apps" for Chrome when Android asks.
+3. Open **CXAI Front Desk**, sign in with the tablet account and allow the camera.
+The app shows the live reception screen, so website updates reach it without reinstalling. It stays full screen and keeps the screen on.
+
+### Visitor badges
+After sign-in the visitor sees their badge (62 x 100 mm, black and white, with photo, host, date and a QR code). Reception can reprint it from the visit on the dashboard. Printing straight to the Brother printer from the Android app is the next step.
+
 ### 6. Fill in your data
 **Settings > People visitors can see**: add the staff visitors come to see, with their work email. **Settings > Notices**: the Health & Safety notice and Disclaimer are already there. Edit them if needed.
 
