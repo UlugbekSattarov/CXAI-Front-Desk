@@ -8,6 +8,12 @@ grant select, insert, update, delete on all tables in schema public to authentic
 grant usage, select on all sequences in schema public to authenticated;
 grant execute on all functions in schema public to authenticated;
 
+-- The edge functions' server account.
+grant usage on schema public to service_role;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+grant execute on all functions in schema public to service_role;
+
 -- The daily keep-awake ping reads sites without logging in (it gets no rows).
 grant select on public.sites to anon;
 
