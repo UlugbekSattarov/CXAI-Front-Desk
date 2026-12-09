@@ -1,6 +1,6 @@
-// Visitor badge, drawn as a black-and-white picture sized for a Brother
-// 62 mm label (62 x 100 mm at 300 dpi). The picture is printer-agnostic:
-// the Android app sends it to the printer, a browser can print it as an image.
+// Visitor badge, drawn as a picture sized for a Brother 62 mm label
+// (62 x 100 mm at 300 dpi). Colour by default; mono: true gives a
+// black-and-white version for one-colour thermal label printers.
 import QRCode from "qrcode";
 
 export interface BadgeInfo {
@@ -11,7 +11,11 @@ export interface BadgeInfo {
   siteName?: string;
   signedInAt: Date;
   photoUrl?: string | null;
+  mono?: boolean;
 }
+
+const COLOUR = { navy: "#0b2a3a", accent: "#2f6fe8", text: "#14171c", muted: "#4f5866", tagText: "#fff" };
+const MONO = { navy: "#000", accent: "#000", text: "#000", muted: "#000", tagText: "#fff" };
 
 export const BADGE_MM = { width: 100, height: 62 };
 const DPI = 300;
@@ -48,12 +52,15 @@ function ellipsis(ctx: CanvasRenderingContext2D, text: string, maxW: number) {
 }
 
 // Draw a photo cropped to a square, in grey (thermal printers are one colour).
-function drawPhoto(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, size: number) {
+function drawPhoto(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, size: number, mono: boolean) {
   const s = Math.min(img.naturalWidth, img.naturalHeight);
   const sx = (img.naturalWidth - s) / 2;
   const sy = (img.naturalHeight - s) / 2;
   ctx.save();
-  ctx.filter = "grayscale(1) contrast(1.15) brightness(1.05)";
+  if (mono) ctx.filter = "grayscale(1) contrast(1.15) brightness(1.05)";
+  ctx.beginPath();
+  ctx.roundRect(x, y, size, size, 24);
+  ctx.clip();
   ctx.drawImage(img, sx, sy, s, s, x, y, size, size);
   ctx.restore();
 }
@@ -63,9 +70,11 @@ export async function drawBadge(info: BadgeInfo): Promise<HTMLCanvasElement> {
   c.width = W;
   c.height = H;
   const ctx = c.getContext("2d")!;
+  const mono = Boolean(info.mono);
+  const col = mono ? MONO : COLOUR;
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = "#000";
+  ctx.fillStyle = col.text;
   ctx.textBaseline = "alphabetic";
 
   const pad = 40;
@@ -77,21 +86,34 @@ export async function drawBadge(info: BadgeInfo): Promise<HTMLCanvasElement> {
     const h = 76;
     const w = (logo.naturalWidth / logo.naturalHeight) * h;
     ctx.save();
-    ctx.filter = "grayscale(1) contrast(1.3)";
+    if (mono) ctx.filter = "grayscale(1) contrast(1.3)";
     ctx.drawImage(logo, pad, pad - 6, w, h);
     ctx.restore();
   }
   ctx.font = `800 52px ${FONT}`;
   const tag = "VISITOR";
   const tagW = ctx.measureText(tag).width + 48;
-  ctx.fillRect(W - pad - tagW, pad - 8, tagW, 80);
-  ctx.fillStyle = "#fff";
+  ctx.fillStyle = col.accent;
+  ctx.beginPath();
+  ctx.roundRect(W - pad - tagW, pad - 8, tagW, 80, 14);
+  ctx.fill();
+  ctx.fillStyle = col.tagText;
   ctx.fillText(tag, W - pad - tagW + 24, pad + 52);
-  ctx.fillStyle = "#000";
 
   // Divider.
   const lineY = pad + topH;
-  ctx.fillRect(pad, lineY, W - pad * 2, 4);
+  if (mono) {
+    ctx.fillStyle = col.navy;
+    ctx.fillRect(pad, lineY, W - pad * 2, 4);
+  } else {
+    const g = ctx.createLinearGradient(pad, 0, W - pad, 0);
+    g.addColorStop(0, COLOUR.navy);
+    g.addColorStop(1, COLOUR.accent);
+    ctx.fillStyle = g;
+    ctx.fillRect(pad, lineY, W - pad * 2, 8);
+    // Colour strip along the bottom edge.
+    ctx.fillRect(0, H - 14, W, 14);
+  }
 
   // Photo (left) and QR (bottom right).
   const bodyTop = lineY + 30;
@@ -100,9 +122,12 @@ export async function drawBadge(info: BadgeInfo): Promise<HTMLCanvasElement> {
   if (info.photoUrl) {
     const photo = await loadImage(info.photoUrl);
     if (photo) {
-      drawPhoto(ctx, photo, pad, bodyTop, photoSize);
-      ctx.lineWidth = 4;
-      ctx.strokeRect(pad, bodyTop, photoSize, photoSize);
+      drawPhoto(ctx, photo, pad, bodyTop, photoSize, mono);
+      ctx.lineWidth = mono ? 4 : 6;
+      ctx.strokeStyle = col.accent;
+      ctx.beginPath();
+      ctx.roundRect(pad, bodyTop, photoSize, photoSize, 24);
+      ctx.stroke();
       textX = pad + photoSize + 36;
     }
   }
@@ -112,6 +137,7 @@ export async function drawBadge(info: BadgeInfo): Promise<HTMLCanvasElement> {
     width: qrSize,
     margin: 0,
     errorCorrectionLevel: "M",
+    color: { dark: col.navy, light: "#ffffff" },
   });
   ctx.drawImage(qr, W - pad - qrSize, H - pad - qrSize, qrSize, qrSize);
 
@@ -122,6 +148,7 @@ export async function drawBadge(info: BadgeInfo): Promise<HTMLCanvasElement> {
   const name = info.fullName.trim() || "Visitor";
   const nameSize = fit(ctx, name, 800, 92, 50, textW);
   ctx.font = `800 ${nameSize}px ${FONT}`;
+  ctx.fillStyle = col.navy;
   // Long names wrap to two lines at the smallest size.
   const words = name.split(/\s+/);
   if (ctx.measureText(name).width > textW && words.length > 1) {
@@ -138,6 +165,7 @@ export async function drawBadge(info: BadgeInfo): Promise<HTMLCanvasElement> {
 
   if (info.company?.trim()) {
     ctx.font = `500 ${fit(ctx, info.company.trim(), 500, 52, 36, textW)}px ${FONT}`;
+    ctx.fillStyle = col.muted;
     y += 66;
     ctx.fillText(ellipsis(ctx, info.company.trim(), textW), textX, y);
   }
@@ -148,13 +176,16 @@ export async function drawBadge(info: BadgeInfo): Promise<HTMLCanvasElement> {
   const when = `${d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })} · ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
   let ly = H - pad - 6;
   ctx.font = `500 ${fit(ctx, when, 500, 38, 28, lowW)}px ${FONT}`;
+  ctx.fillStyle = col.muted;
   ctx.fillText(ellipsis(ctx, when, lowW), textX, ly);
   if (info.hostName) {
     ly -= 62;
     ctx.font = `700 ${fit(ctx, info.hostName, 700, 46, 30, lowW)}px ${FONT}`;
+    ctx.fillStyle = col.navy;
     ctx.fillText(ellipsis(ctx, info.hostName, lowW), textX, ly);
     ly -= 52;
     ctx.font = `600 30px ${FONT}`;
+    ctx.fillStyle = col.accent;
     ctx.fillText("VISITING", textX, ly);
   }
 

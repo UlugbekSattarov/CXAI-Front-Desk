@@ -68,7 +68,7 @@ The `android/` folder wraps the reception screen in an Android app. GitHub build
 The app shows the live reception screen, so website updates reach it without reinstalling. It stays full screen and keeps the screen on.
 
 ### Visitor badges
-After sign-in the visitor sees their badge (62 x 100 mm, black and white, with photo, host, date and a QR code). Reception can reprint it from the visit on the dashboard. Printing straight to the Brother printer from the Android app is the next step.
+After sign-in the visitor sees their badge (62 x 100 mm, in colour, with a black-and-white option for one-colour label printers, with photo, host, date and a QR code). Reception can reprint it from the visit on the dashboard. Printing straight to the Brother printer from the Android app is the next step.
 
 ### 6. Fill in your data
 **Settings > People visitors can see**: add the staff visitors come to see, with their work email. **Settings > Notices**: the Health & Safety notice and Disclaimer are already there. Edit them if needed.
