@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import { useAuth } from "../lib/auth";
 import { supabase, signedUrl, BUCKET } from "../lib/supabase";
 import { STATUS_LABEL, type Host, type Visit } from "../lib/types";
+import { badgePng, printBadgeInBrowser, printBadgeNative, printerReady } from "../lib/badge";
 import { dateTime, duration, errorText, fromDateTimeInput, toDateTimeInput } from "../lib/format";
 
 export default function VisitDrawer({ visit: v, hosts, onClose }: { visit: Visit; hosts: Host[]; onClose: () => void }) {
-  const { profile } = useAuth();
+  const { profile, site } = useAuth();
   const admin = profile?.role === "admin";
   const [form, setForm] = useState(() => toForm(v));
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -74,6 +75,24 @@ export default function VisitDrawer({ visit: v, hosts, onClose }: { visit: Visit
   }
 
   const host = hosts.find((h) => h.id === v.host_id);
+
+  async function printBadge() {
+    setMsg(null);
+    try {
+      const png = await badgePng({
+        visitId: v.id,
+        fullName: v.full_name,
+        company: v.company,
+        hostName: host?.full_name,
+        siteName: site?.name,
+        signedInAt: new Date(v.signed_in_at ?? Date.now()),
+        photoUrl: files.photo,
+      });
+      if (!((await printerReady()) && (await printBadgeNative(png)))) printBadgeInBrowser(png);
+    } catch (e) {
+      setMsg({ ok: false, text: `Couldn't make the badge: ${errorText(e)}` });
+    }
+  }
   const lockedTimes = v.times_locked || !admin;
 
   return (
@@ -94,6 +113,7 @@ export default function VisitDrawer({ visit: v, hosts, onClose }: { visit: Visit
           {v.status === "signed_in" && <button className="btn primary" onClick={signOut}>Sign out now</button>}
           {v.status === "expected" && <button className="btn primary" onClick={signIn}>Sign in now</button>}
           {v.status === "expected" && <button className="btn" onClick={cancel}>Cancel visit</button>}
+          {v.status === "signed_in" && !v.anonymised_at && <button className="btn" onClick={printBadge}>Print badge</button>}
         </div>
 
         <section>
