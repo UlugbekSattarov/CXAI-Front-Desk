@@ -48,7 +48,8 @@ The security rules live in the database, so they hold even if someone pokes at t
 1. Create a free account at resend.com and add the domain `cxai.com`. Your IT team adds the DNS records Resend shows. Until then, emails only reach the address you signed up to Resend with.
 2. Create an API key.
 3. Deploy the two functions. You can use the Supabase dashboard (**Edge Functions > Deploy a new function**, paste each `index.ts`) or the CLI: `supabase functions deploy visit-notify` and `supabase functions deploy invite-user`.
-4. **Edge Functions > Secrets**: add `RESEND_API_KEY`, `EMAIL_FROM` (for example `CXAI Front Desk <frontdesk@cxai.com>`) and `SITE_URL` (your Pages address).
+4. In each function's **Settings**, turn off "Verify JWT" (the functions check the caller themselves; newer projects' login tokens fail that check).
+5. **Edge Functions > Secrets**: add `RESEND_API_KEY`, `EMAIL_FROM` (for example `CXAI Front Desk <frontdesk@cxai.com>`) and `SITE_URL` (your Pages address).
 
 ### 4. Keep the database awake
 In GitHub, **Settings > Secrets and variables > Actions**: add `SUPABASE_URL` and `SUPABASE_ANON_KEY`. The daily job then stops Supabase pausing the free project.

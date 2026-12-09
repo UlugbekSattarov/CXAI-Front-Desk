@@ -1,0 +1,7 @@
+# Both functions check the caller themselves (my_role), so Supabase's built-in
+# JWT check is off. It rejects the newer login tokens on new projects.
+[functions.visit-notify]
+verify_jwt = false
+
+[functions.invite-user]
+verify_jwt = false
