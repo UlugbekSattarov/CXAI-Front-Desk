@@ -10,12 +10,15 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/core": "^9.1.1",
     "@supabase/supabase-js": "2.120.0",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "react-router-dom": "7.9.4"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.1.1",
     "@types/react": "19.2.2",
     "@types/react-dom": "19.2.2",
     "@vitejs/plugin-react": "5.1.0",
