@@ -1,6 +1,6 @@
 // Visitor badge, drawn as a picture sized for a Brother 62 mm label
-// (62 x 100 mm at 300 dpi). Colour by default; mono: true gives a
-// black-and-white version for one-colour thermal label printers.
+// (62 x 100 mm at 300 dpi). "colour" is for screens; "redblack" suits
+// Brother's black/red rolls (DK-22251) and "mono" black-only rolls.
 import QRCode from "qrcode";
 
 export interface BadgeInfo {
@@ -11,11 +11,14 @@ export interface BadgeInfo {
   siteName?: string;
   signedInAt: Date;
   photoUrl?: string | null;
-  mono?: boolean;
+  palette?: Palette;
 }
+
+export type Palette = "colour" | "mono" | "redblack";
 
 const COLOUR = { navy: "#0b2a3a", accent: "#2f6fe8", text: "#14171c", muted: "#4f5866", tagText: "#fff" };
 const MONO = { navy: "#000", accent: "#000", text: "#000", muted: "#000", tagText: "#fff" };
+const REDBLACK = { navy: "#000", accent: "#e00000", text: "#000", muted: "#000", tagText: "#fff" };
 
 export const BADGE_MM = { width: 100, height: 62 };
 const DPI = 300;
@@ -70,8 +73,9 @@ export async function drawBadge(info: BadgeInfo): Promise<HTMLCanvasElement> {
   c.width = W;
   c.height = H;
   const ctx = c.getContext("2d")!;
-  const mono = Boolean(info.mono);
-  const col = mono ? MONO : COLOUR;
+  const palette = info.palette ?? "colour";
+  const mono = palette !== "colour"; // greyscale photo and logo for label printers
+  const col = palette === "redblack" ? REDBLACK : palette === "mono" ? MONO : COLOUR;
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = col.text;
@@ -102,9 +106,12 @@ export async function drawBadge(info: BadgeInfo): Promise<HTMLCanvasElement> {
 
   // Divider.
   const lineY = pad + topH;
-  if (mono) {
+  if (palette === "mono") {
     ctx.fillStyle = col.navy;
     ctx.fillRect(pad, lineY, W - pad * 2, 4);
+  } else if (palette === "redblack") {
+    ctx.fillStyle = col.accent;
+    ctx.fillRect(pad, lineY, W - pad * 2, 8);
   } else {
     const g = ctx.createLinearGradient(pad, 0, W - pad, 0);
     g.addColorStop(0, COLOUR.navy);
@@ -196,32 +203,49 @@ export async function badgePng(info: BadgeInfo): Promise<string> {
   return (await drawBadge(info)).toDataURL("image/png");
 }
 
-// Native printing comes from the Android app once a printer is connected.
-// Until then this reports false and nothing is printed.
+// Native printing: the Android app's BadgePrinter plugin talks to the Brother
+// printer over Wi-Fi. In a normal browser none of this is available.
+export interface PrinterSettings { host: string; twoColour: boolean }
+export interface FoundPrinter { name: string; host: string }
 interface BadgePrinterPlugin {
-  print(options: { image: string; widthMm: number; heightMm: number }): Promise<void>;
-  isReady(): Promise<{ ready: boolean }>;
+  print(options: { image: string }): Promise<void>;
+  isReady(): Promise<PrinterSettings & { ready: boolean }>;
+  getSettings(): Promise<PrinterSettings>;
+  setSettings(options: PrinterSettings): Promise<PrinterSettings>;
+  discover(): Promise<{ printers: FoundPrinter[] }>;
 }
-function nativePrinter(): BadgePrinterPlugin | null {
-  const cap = (window as unknown as { Capacitor?: { Plugins?: Record<string, unknown>; isNativePlatform?: () => boolean } }).Capacitor;
-  const p = cap?.Plugins?.BadgePrinter as BadgePrinterPlugin | undefined;
-  return cap?.isNativePlatform?.() && p ? p : null;
+interface CapacitorGlobal {
+  isNativePlatform?: () => boolean;
+  registerPlugin?: <T>(name: string) => T;
+  Plugins?: Record<string, unknown>;
+}
+let plugin: BadgePrinterPlugin | null | undefined;
+export function badgePrinter(): BadgePrinterPlugin | null {
+  if (plugin !== undefined) return plugin;
+  const cap = (window as unknown as { Capacitor?: CapacitorGlobal }).Capacitor;
+  if (!cap?.isNativePlatform?.()) return (plugin = null);
+  plugin = (cap.registerPlugin?.<BadgePrinterPlugin>("BadgePrinter") ?? (cap.Plugins?.BadgePrinter as BadgePrinterPlugin)) || null;
+  return plugin;
 }
 
-export async function printerReady(): Promise<boolean> {
-  const p = nativePrinter();
+export function isNativeApp() {
+  return Boolean((window as unknown as { Capacitor?: CapacitorGlobal }).Capacitor?.isNativePlatform?.());
+}
+
+// Draws the label version for the connected printer and prints it.
+// Returns false when no printer is set up.
+export async function printBadge(info: BadgeInfo): Promise<boolean> {
+  const p = badgePrinter();
   if (!p) return false;
+  let ready: PrinterSettings & { ready: boolean };
   try {
-    return (await p.isReady()).ready;
+    ready = await p.isReady();
   } catch {
     return false;
   }
-}
-
-export async function printBadgeNative(png: string): Promise<boolean> {
-  const p = nativePrinter();
-  if (!p) return false;
-  await p.print({ image: png, widthMm: BADGE_MM.width, heightMm: BADGE_MM.height });
+  if (!ready.ready) return false;
+  const png = await badgePng({ ...info, palette: ready.twoColour ? "redblack" : "mono" });
+  await p.print({ image: png });
   return true;
 }
 

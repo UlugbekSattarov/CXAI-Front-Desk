@@ -79,6 +79,11 @@
 
 .k-badge { display: grid; justify-items: center; gap: 14px; margin-top: 22px; }
 .k-badge img { width: min(420px, 80vw); aspect-ratio: 100 / 62; background: #fff; border-radius: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); }
+.k-printer { text-align: left !important; max-height: 90vh; overflow-y: auto; }
+.k-printer .row { display: inline-flex; gap: 10px; }
+.k-check { display: flex; gap: 12px; align-items: center; font-size: 18px; }
+.k-check input { width: 24px; height: 24px; }
+.k-ok { color: #3ecf7a; font-size: 16px; }
 .k-modal { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.75); display: grid; place-items: center; z-index: 10; padding: 24px; }
 .k-modal > div { background: var(--k-bg); border: 1px solid var(--k-line); border-radius: 16px; padding: 32px; display: grid; gap: 24px; width: min(520px, 100%); text-align: center; }
 .k-modal h2 { font-size: 28px; font-weight: 500; }

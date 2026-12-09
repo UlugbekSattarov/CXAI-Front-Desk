@@ -4,7 +4,8 @@ import { useAuth } from "../lib/auth";
 import { errorText, time } from "../lib/format";
 import SignaturePad from "../components/SignaturePad";
 import Camera from "../components/Camera";
-import { badgePng, printBadgeInBrowser, printBadgeNative, printerReady } from "../lib/badge";
+import { badgePng, isNativeApp, printBadge, printBadgeInBrowser, type BadgeInfo } from "../lib/badge";
+import PrinterSettings from "./PrinterSettings";
 import "./kiosk.css";
 
 interface KHost { id: string; full_name: string; job_title: string }
@@ -22,7 +23,7 @@ type Step =
   | { k: "notice"; i: number }
   | { k: "photo" }
   | { k: "saving" }
-  | { k: "done-in"; badge: string | null; printed: boolean }
+  | { k: "done-in"; badge: string | null; printed: boolean; printFailed: boolean }
   | { k: "signout" }
   | { k: "done-out"; at: string };
 
@@ -69,6 +70,17 @@ export default function Kiosk() {
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(new Date());
   const idle = useRef<number>(0);
+  const clockTaps = useRef<number[]>([]);
+  const [printerOpen, setPrinterOpen] = useState(false);
+  // Five quick taps on the clock open the badge printer settings.
+  const tapClock = () => {
+    const t = Date.now();
+    clockTaps.current = [...clockTaps.current.filter((x) => t - x < 3000), t];
+    if (clockTaps.current.length >= 5) {
+      clockTaps.current = [];
+      setPrinterOpen(true);
+    }
+  };
 
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
 
@@ -183,21 +195,27 @@ export default function Kiosk() {
       // The badge is drawn here; the Android app prints it if a printer is connected.
       let badge: string | null = null;
       let printed = false;
+      let printFailed = false;
+      const info: BadgeInfo = {
+        visitId: String(data),
+        fullName: draft.fullName,
+        company: draft.company,
+        hostName,
+        siteName: site?.name,
+        signedInAt: new Date(),
+        photoUrl: photo ? URL.createObjectURL(photo) : draft.photoPreview,
+      };
       try {
-        badge = await badgePng({
-          visitId: String(data),
-          fullName: draft.fullName,
-          company: draft.company,
-          hostName,
-          siteName: site?.name,
-          signedInAt: new Date(),
-          photoUrl: photo ? URL.createObjectURL(photo) : draft.photoPreview,
-        });
-        if (await printerReady()) printed = await printBadgeNative(badge);
+        badge = await badgePng(info);
       } catch {
         /* a badge problem never blocks the sign-in */
       }
-      setStep({ k: "done-in", badge, printed });
+      try {
+        printed = await printBadge(info);
+      } catch {
+        printFailed = true;
+      }
+      setStep({ k: "done-in", badge, printed, printFailed });
     } catch (e) {
       setError(`Sorry, that didn't save: ${errorText(e)}. Please try again or ask reception.`);
       setStep({ k: "photo" });
@@ -223,7 +241,7 @@ export default function Kiosk() {
         <div className="k-welcome">
           <header>
             <img src="/logo.png" alt="NCRi / CXAi" />
-            <span className="k-clock">{now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+            <span className="k-clock" onClick={tapClock}>{now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
           </header>
           <div className="k-hello">
             <h1>
@@ -369,7 +387,11 @@ export default function Kiosk() {
       {step.k === "done-in" && (
         <Done title={`Thanks, ${draft.fullName.split(" ")[0]}. You're signed in.`}>
           {hostName ? `We've let ${hostName} know you're here.` : "Reception will be with you shortly."}{" "}
-          {step.printed ? "Your badge is printing. Please wear it at all times." : "Please wear your badge at all times."}
+          {step.printed
+            ? "Your badge is printing. Please wear it at all times."
+            : step.printFailed
+              ? "Your badge didn't print, so please ask reception for one."
+              : "Please wear your badge at all times."}
           {step.badge && (
             <span className="k-badge">
               <img src={step.badge} alt="Your visitor badge" />
@@ -386,6 +408,8 @@ export default function Kiosk() {
       {step.k === "done-out" && (
         <Done title="Thank you for visiting">Signed out at {time(step.at)}. Please return your pass to reception.</Done>
       )}
+
+      {printerOpen && <PrinterSettings siteName={site?.name} onClose={() => setPrinterOpen(false)} />}
 
       {confirmCancel && (
         <div className="k-modal">
@@ -536,6 +560,3 @@ function SignOut({ onDone }: { onDone: (at: string) => void }) {
   );
 }
 
-function isNativeApp() {
-  return Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
-}
