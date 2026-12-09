@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "../lib/auth";
 import { supabase, signedUrl, BUCKET } from "../lib/supabase";
 import { STATUS_LABEL, type Host, type Visit } from "../lib/types";
-import { badgePng, printBadgeInBrowser, printBadgeNative, printerReady } from "../lib/badge";
+import { badgePng, printBadge as printOnLabelPrinter, printBadgeInBrowser, type BadgeInfo } from "../lib/badge";
 import { dateTime, duration, errorText, fromDateTimeInput, toDateTimeInput } from "../lib/format";
 
 export default function VisitDrawer({ visit: v, hosts, onClose }: { visit: Visit; hosts: Host[]; onClose: () => void }) {
@@ -79,7 +79,7 @@ export default function VisitDrawer({ visit: v, hosts, onClose }: { visit: Visit
   async function printBadge() {
     setMsg(null);
     try {
-      const png = await badgePng({
+      const info: BadgeInfo = {
         visitId: v.id,
         fullName: v.full_name,
         company: v.company,
@@ -87,8 +87,9 @@ export default function VisitDrawer({ visit: v, hosts, onClose }: { visit: Visit
         siteName: site?.name,
         signedInAt: new Date(v.signed_in_at ?? Date.now()),
         photoUrl: files.photo,
-      });
-      if (!((await printerReady()) && (await printBadgeNative(png)))) printBadgeInBrowser(png);
+      };
+      if (await printOnLabelPrinter(info)) setMsg({ ok: true, text: "Badge sent to the printer." });
+      else printBadgeInBrowser(await badgePng(info));
     } catch (e) {
       setMsg({ ok: false, text: `Couldn't make the badge: ${errorText(e)}` });
     }
