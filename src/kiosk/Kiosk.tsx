@@ -319,8 +319,16 @@ export default function Kiosk() {
           onSignOut={() => setStep({ k: "signout" })}
         >
           {error && <p className="k-err">{error}</p>}
-          {profile?.role !== "kiosk" && (
-            <p className="k-note">You're signed in as {profile?.email}. For a reception tablet, sign in with the kiosk account.{canLeave && <> <a href="/">Back to the dashboard</a></>}</p>
+          {(canLeave || profile?.role !== "kiosk") && (
+            <p className="k-note">
+              You're signed in as {profile?.email}.
+              {profile?.role !== "kiosk" && " For a reception tablet, sign in with the kiosk account."}
+              {canLeave && (
+                <>
+                  {profile?.role !== "kiosk" && <> <a href="/">Back to the dashboard</a></>} <a href="/sign-out">Sign out</a>
+                </>
+              )}
+            </p>
           )}
         </WelcomeScreen>
       )}

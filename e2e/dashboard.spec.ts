@@ -75,10 +75,23 @@ test("an administrator can open every page, and get back from the reception scre
   expect(errors).toEqual([]);
 });
 
-test("a tablet account only gets the reception screen, with no way out", async ({ page }) => {
+test("a tablet account only gets the reception screen, and can sign out in a browser window", async ({ page }) => {
   await backend(page, { role: "kiosk" });
   await page.goto("/settings");
   await expect(page).toHaveURL(/\/reception/);
+  await expect(page.getByText("You're signed in as someone@cxai.test")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to the dashboard" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Sign out" }).click();
+  await expect(page.getByRole("button", { name: "Forgot password?" })).toBeVisible();
+});
+
+test("the sign-out link shows nothing extra on a tablet running full screen", async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = window.matchMedia.bind(window);
+    window.matchMedia = (q) => (q.includes("display-mode") ? ({ matches: false } as MediaQueryList) : real(q));
+  });
+  await backend(page, { role: "kiosk" });
+  await page.goto("/reception");
   await expect(page.getByText("Please sign in here.")).toBeVisible();
   await expect(page.getByRole("link")).toHaveCount(0);
 });

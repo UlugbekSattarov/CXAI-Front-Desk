@@ -1,6 +1,7 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { useEffect } from "react";
+import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "./lib/auth";
-import { configured } from "./lib/supabase";
+import { configured, supabase } from "./lib/supabase";
 import Login from "./Login";
 import SetPassword from "./SetPassword";
 import Kiosk from "./kiosk/Kiosk";
@@ -13,6 +14,7 @@ import AuditLog from "./dashboard/AuditLog";
 
 export default function App() {
   const { loading, session, profile, can, allSites } = useAuth();
+  const { pathname } = useLocation();
 
   if (!configured) {
     return (
@@ -29,6 +31,7 @@ export default function App() {
     );
   }
   if (loading) return <div className="center muted">Loading…</div>;
+  if (pathname === "/sign-out") return <SignOut />;
   if (!session) return <Login />;
   if (!profile || !profile.active) {
     return (
@@ -72,4 +75,14 @@ export default function App() {
       <Route path="*" element={<Navigate to={home} replace />} />
     </Routes>
   );
+}
+
+/** Opening /sign-out always works, whichever account this browser is signed in with. */
+function SignOut() {
+  const nav = useNavigate();
+  useEffect(() => {
+    // Only this browser: a tablet using the same account stays signed in.
+    supabase.auth.signOut({ scope: "local" }).finally(() => nav("/", { replace: true }));
+  }, [nav]);
+  return <div className="center muted">Signing out…</div>;
 }
