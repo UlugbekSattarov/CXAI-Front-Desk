@@ -9,3 +9,4 @@ supabase/.temp
 public/ocr
 test-results
 playwright-report
+public/version.txt
