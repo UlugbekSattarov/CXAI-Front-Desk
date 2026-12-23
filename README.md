@@ -13,7 +13,7 @@ Everything runs on free plans: Cloudflare (website), Supabase (database, logins,
 | Part | Where | Code |
 | --- | --- | --- |
 | Web app (dashboard and reception screen) | Cloudflare Workers (static site) | `src/` (React + Vite) |
-| Database, security rules, kiosk functions | Supabase | `supabase/migrations/0001_init.sql`, `supabase/seed.sql` |
+| Database, security rules, kiosk functions | Supabase | `supabase/migrations/`, `supabase/seed.sql` |
 | Emails | Supabase Edge Function + Resend | `supabase/functions/visit-notify` |
 | Inviting users | Supabase Edge Function | `supabase/functions/invite-user` |
 | Keeping the free database awake | GitHub Actions, daily | `.github/workflows/keep-alive.yml` |
@@ -23,16 +23,27 @@ Everything runs on free plans: Cloudflare (website), Supabase (database, logins,
 | Role | Can |
 | --- | --- |
 | Administrator | Everything: edit visit details, lock times, protect, anonymise, delete, settings, users, audit log |
-| Reception | See visits, sign people in and out, pre-register, add notes, export CSV, evacuation list |
+| Everyone else | What their **user group** allows, at their own site or at all sites. The built-in Reception group can see visits, sign people in and out, pre-register and check IDs. |
 | Reception tablet | Only the sign-in screen. It can't read the visit list, emails or photos. |
 
+Administrators create groups under **Settings > User groups** and put people in them under **Settings > Users**.
+
 The security rules live in the database, so they hold even if someone pokes at the app.
+
+### Sites
+**Settings > Sites and welcome screens** creates sites and edits each one's welcome screen: texts, button labels, and a white, coloured or picture background. People, notices, visits and tablets belong to one site. A tablet shows the site set on its account.
+
+### Returning visitors
+After typing their name, a pre-registered or returning visitor is asked "Are you this person?". Past visitors only come up for an exact full name, and the tablet only ever sees a masked email.
+
+### Photo ID check
+When a visitor photographs their ID, the tablet compares the name with what they typed. It reads the barcode on the back of a Canadian or US driver's licence if shown, otherwise the text on the front. All of this happens on the tablet; the ID isn't sent to any outside service, and only the name is kept from the barcode. If the name differs or can't be read, the visitor can still sign in and the visit is marked **check ID** for reception to confirm. A photo ID can be made compulsory per site.
 
 ## Setting it up (about 30 minutes, once)
 
 ### 1. Supabase (database)
 1. Create a free account at supabase.com and a new project. Pick the **Canada (Central)** region if offered.
-2. Open **SQL Editor**, paste all of `supabase/migrations/0001_init.sql` and run it. Then do the same with `supabase/seed.sql`.
+2. Open **SQL Editor**, paste all of `supabase/migrations/0001_init.sql` and run it. Then do the same with `supabase/seed.sql`, and then the other files in `supabase/migrations/` in number order.
 3. **Authentication > Providers > Email**: keep Email on. Turn **off** "Allow new users to sign up" so only invited people get in.
 4. **Authentication > Users > Add user**: create your own admin login (email + password, tick "Auto confirm"). The first user is made an administrator automatically.
 5. **Project settings > API**: copy the **Project URL** and the **anon public** key for step 2.
@@ -40,7 +51,7 @@ The security rules live in the database, so they hold even if someone pokes at t
 ### 2. Cloudflare (website)
 1. Create a free account at cloudflare.com and verify your email.
 2. **Compute > Workers & Pages > Create application > Import a repository**, connect GitHub and pick this repository.
-3. Keep the build command `npm run build` and the deploy command `npx wrangler deploy`, then click **Deploy**. `wrangler.jsonc` tells Cloudflare to serve the `dist` folder.
+3. Keep the build command `npm run build` and the deploy command `npx wrangler deploy`, then click **Deploy**. `wrangler.jsonc` tells Cloudflare to serve the `dist` folder. Under **Settings > Build > Branch control**, set the production branch to `prod`.
 4. The Supabase URL and anon key are in `.env.production`. They're public by design (the database rules decide what they can do). If you move to a different Supabase project, change them there.
 5. In Supabase, **Authentication > URL Configuration**: set the Site URL to your site's address (for example `https://cxai-front-desk.<your-name>.workers.dev`) and add the same address followed by `/*` to the redirect URLs.
 
@@ -80,9 +91,18 @@ npm install
 cp .env.example .env.local   # fill in the Supabase URL and anon key
 npm run dev                  # http://localhost:5173
 npm run build                # type-check and build to dist/
+
+npm test                     # code tests
+npm run test:db              # security rules, on a local Postgres (TEST_DATABASE_URL)
+npm run test:e2e             # the tablet and dashboard in a real browser
 ```
+
+### Releasing
+Work on `dev`. Each push runs all the tests, and if they pass, `prod` moves to the same commit and Cloudflare puts it live. Never push to `prod` directly.
+
+Database changes go in a new numbered file in `supabase/migrations/`, which must also raise `schema_version()`. Run it in the Supabase SQL Editor. The release waits, with a message naming the file, until the live database has it. Because the database is updated first, a migration must keep the website that is already live working.
 
 ## Known limits of version 1
 - The reception screen needs Wi-Fi. If it drops, the visitor sees an error and can try again.
 - The PDF uses a built-in font, so letters outside Western European alphabets show as "?".
-- Delivery logging (phase 3), QR code sign-in and badge printing (phase 4) aren't built yet.
+- Delivery logging (phase 3) and QR code sign-in (phase 4) aren't built yet.

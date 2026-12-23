@@ -1,0 +1,84 @@
+# Tests every change. When all tests pass on dev, moves prod to the same commit,
+# and Cloudflare puts prod live. Nothing reaches prod any other way.
+name: Test and release
+
+on:
+  push:
+    branches: [dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Code and database rules
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:db
+
+  browser:
+    name: Tablet and dashboard in a browser
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-test-report
+          path: playwright-report
+
+  release:
+    name: Release to prod
+    needs: [test, browser]
+    if: github.ref == 'refs/heads/dev' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check the live database is ready
+        run: node scripts/check-live-db.mjs
+      - name: Move prod to this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch origin prod
+          before=$(git rev-parse origin/prod)
+          if git merge-base --is-ancestor HEAD origin/prod; then echo "prod already has this commit"; exit 0; fi
+          # A plain push: it fails rather than overwriting if prod has anything dev doesn't.
+          git push origin HEAD:refs/heads/prod
+          # Pushes made by a workflow don't start other workflows, so start the app build here.
+          if ! git diff --quiet "$before" HEAD -- android capacitor.config.ts .github/workflows/android.yml; then
+            gh workflow run android.yml --ref prod
+          fi
