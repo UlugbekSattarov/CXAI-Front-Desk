@@ -98,6 +98,7 @@ export default function Kiosk() {
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(new Date());
   const idle = useRef<number>(0);
+  const uploaded = useRef(new WeakMap<Blob, string>());
   const clockTaps = useRef<number[]>([]);
   const [printerOpen, setPrinterOpen] = useState(false);
   // Five quick taps on the clock open the badge printer settings.
@@ -232,9 +233,13 @@ export default function Kiosk() {
     try {
       const up = async (name: string, blob: Blob | null, type: string) => {
         if (!blob) return null;
-        const path = `${draft.id}/${name}`;
-        const { error } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: type, upsert: true });
+        const done = uploaded.current.get(blob);
+        if (done) return done; // sent on an earlier try
+        // A fresh name each time. Replacing a file needs the right to read it, which tablets don't have.
+        const path = `${draft.id}/${crypto.randomUUID()}-${name}`;
+        const { error } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: type });
         if (error) throw error;
+        uploaded.current.set(blob, path);
         return path;
       };
       const [photoPath, idPath, sigPath] = await Promise.all([

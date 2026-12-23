@@ -189,6 +189,17 @@ describe("ID checks", () => {
   });
 });
 
+describe("visitor photos", () => {
+  // Without "returning", like a plain upload. Replacing a file would also need the right to read it.
+  const upload = (who: string | null, name: string) => as(who, "insert into storage.objects (bucket_id, name) values ('visit-files', $1)", [name]);
+  it.each(["tablet", "reception", "admin"])("can be uploaded by: %s", async (who) => {
+    await upload(who, "new/photo.jpg");
+  });
+  it("can't be uploaded without logging in", async () => {
+    await expect(upload(null, "new/photo.jpg")).rejects.toThrow(/row-level security/);
+  });
+});
+
 describe("groups and sites", () => {
   it("keeps reception's old rights: sign out yes, edit or delete no", async () => {
     const id = await visit({ status: "signed_in" });

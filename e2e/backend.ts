@@ -16,6 +16,8 @@ export interface Fake {
   groups?: object[];
   visits?: Record<string, unknown>[];
   people?: object[];
+  /** Makes the first sign-in attempt fail. */
+  failSignInOnce?: boolean;
   notices?: object[];
 }
 export interface Call { method: string; path: string; query: URLSearchParams; body: any }
@@ -50,6 +52,14 @@ export async function backend(page: Page, fake: Fake): Promise<Call[]> {
     calls.push({ method: req.method(), path: url.pathname, query: url.searchParams, body });
     const json = (data: unknown) => route.fulfill({ status: 200, headers: cors, contentType: "application/json", body: JSON.stringify(data) });
     const name = url.pathname.split("/").pop()!;
+    if (name === "kiosk_sign_in" && fake.failSignInOnce) {
+      fake.failSignInOnce = false;
+      return route.fulfill({ status: 500, headers: cors, contentType: "application/json", body: '{"message":"try later"}' });
+    }
+    // Storage refuses to replace files for accounts that can't read them.
+    if (url.pathname.includes("/storage/v1/object/visit-files/") && req.headers()["x-upsert"] === "true" && fake.role !== "admin") {
+      return route.fulfill({ status: 403, headers: cors, contentType: "application/json", body: '{"message":"new row violates row-level security policy"}' });
+    }
     if (url.pathname.includes("/rest/v1/rpc/")) return json(rpc[name] ?? null);
     if (url.pathname.includes("/rest/v1/")) {
       const eq = url.searchParams.get("site_id") ?? url.searchParams.get("id");

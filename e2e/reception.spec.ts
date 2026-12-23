@@ -78,3 +78,18 @@ test("shows the site's own welcome screen", async ({ page }) => {
   await expect(page.getByRole("button", { name: /Arrivée/ })).toBeVisible();
   await expect(page.locator(".k-welcome")).toHaveCSS("background-color", "rgb(255, 224, 138)");
 });
+
+test("a failed save can be tried again without sending the photo twice", async ({ page }) => {
+  const calls = await backend(page, { role: "kiosk", people: [KNOWN], failSignInOnce: true });
+  await start(page);
+  await page.getByRole("button", { name: "Yes, that's me" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Take photo" }).click();
+  await page.getByRole("button", { name: "Finish signing in" }).click();
+  await expect(page.getByText("Sorry, that didn't save")).toBeVisible();
+  await page.getByRole("button", { name: "Finish signing in" }).click();
+  await expect(page.getByText("Thanks, Jane. You're signed in.")).toBeVisible({ timeout: 25_000 });
+  const uploads = calls.filter((c) => c.path.includes("/object/visit-files/"));
+  expect(uploads).toHaveLength(1);
+  expect(uploads[0]!.path).toContain(called(calls, "kiosk_sign_in")[1]!.body.p_photo_path);
+});
