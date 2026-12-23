@@ -1,3 +1,7 @@
+import type { IdCheck } from "./names";
+import type { Permission } from "./permissions";
+import type { Welcome } from "./welcome";
+
 export type Role = "admin" | "reception" | "kiosk";
 export type VisitStatus = "expected" | "signed_in" | "signed_out" | "cancelled";
 
@@ -7,6 +11,7 @@ export interface Profile {
   full_name: string;
   role: Role;
   site_id: string | null;
+  group_id: string | null;
   active: boolean;
   created_at: string;
 }
@@ -16,6 +21,18 @@ export interface Site {
   name: string;
   address: string;
   timezone: string;
+  welcome: Partial<Welcome>;
+  id_required: boolean;
+  active: boolean;
+}
+
+export interface UserGroup {
+  id: string;
+  name: string;
+  description: string;
+  permissions: Permission[];
+  all_sites: boolean;
+  is_default: boolean;
 }
 
 export interface Host {
@@ -60,6 +77,9 @@ export interface Visit {
   source: "kiosk" | "dashboard" | "preregistration";
   host_notified_at: string | null;
   visitor_emailed_at: string | null;
+  id_check: IdCheck;
+  id_name: string;
+  id_checked_at: string | null;
   created_at: string;
 }
 
@@ -80,3 +100,15 @@ export const STATUS_LABEL: Record<VisitStatus, string> = {
   signed_out: "Signed out",
   cancelled: "Cancelled",
 };
+
+export const ID_LABEL: Record<IdCheck, string> = {
+  none: "No ID photo taken",
+  match: "Name matches the ID",
+  mismatch: "Name doesn't match the ID",
+  unreadable: "Couldn't read the name on the ID",
+  verified: "ID confirmed by reception",
+  rejected: "ID rejected by reception",
+};
+
+/** Visits where a person still needs to look at the ID. */
+export const needsIdCheck = (v: Visit) => v.status === "signed_in" && (v.id_check === "mismatch" || v.id_check === "unreadable");

@@ -16,3 +16,6 @@ export async function signedUrl(path: string | null | undefined): Promise<string
   const { data } = await supabase.storage.from(BUCKET).createSignedUrl(path, 600);
   return data?.signedUrl ?? null;
 }
+
+export const SITE_ASSETS = "site-assets";
+export const siteAssetUrl = (path: string) => supabase.storage.from(SITE_ASSETS).getPublicUrl(path).data.publicUrl;

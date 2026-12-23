@@ -6,3 +6,6 @@ dist
 .DS_Store
 supabase/.temp
 *.tsbuildinfo
+public/ocr
+test-results
+playwright-report

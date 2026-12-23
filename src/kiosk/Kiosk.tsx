@@ -1,22 +1,35 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { supabase, BUCKET } from "../lib/supabase";
 import { useAuth } from "../lib/auth";
-import { errorText, time } from "../lib/format";
+import { date, errorText, time } from "../lib/format";
 import SignaturePad from "../components/SignaturePad";
 import Camera from "../components/Camera";
 import { badgePng, isNativeApp, printBadge, printBadgeInBrowser, type BadgeInfo } from "../lib/badge";
 import PrinterSettings from "./PrinterSettings";
+import WelcomeScreen from "./WelcomeScreen";
+import { compareId, type IdReading } from "../lib/names";
+import { readId, readLicenceBarcode, within } from "../lib/idReader";
+import { welcomeOf } from "../lib/welcome";
+import type { Site } from "../lib/types";
 import "./kiosk.css";
 
 interface KHost { id: string; full_name: string; job_title: string }
 interface KNotice { id: string; title: string; body: string; requires_signature: boolean }
-interface Expected { id: string; full_name: string; company: string; host_id: string | null }
+interface Known {
+  kind: "expected" | "returning";
+  id: string;
+  full_name: string;
+  company: string;
+  host_id: string | null;
+  email_hint: string;
+  last_visit: string | null;
+}
 interface SignedIn { id: string; full_name: string; signed_in_at: string }
 
 type Step =
   | { k: "welcome" }
   | { k: "name" }
-  | { k: "expected"; matches: Expected[] }
+  | { k: "known"; matches: Known[] }
   | { k: "details" }
   | { k: "hosts" }
   | { k: "idphoto" }
@@ -30,6 +43,9 @@ type Step =
 interface Draft {
   id: string;
   expectedId: string | null;
+  /** A pre-registration or past visit whose email is reused, so it never has to be shown. */
+  knownId: string | null;
+  emailHint: string;
   fullName: string;
   company: string;
   email: string;
@@ -37,6 +53,8 @@ interface Draft {
   car: string;
   idPhoto: Blob | null;
   idPreview: string | null;
+  licenceName: string | null;
+  idReading: Promise<IdReading> | null;
   photo: Blob | null;
   photoPreview: string | null;
   signature: Blob | null;
@@ -44,9 +62,12 @@ interface Draft {
 }
 
 const IDLE_MS = 90_000;
+const ID_WAIT_MS = 12_000;
 const newDraft = (): Draft => ({
   id: crypto.randomUUID(),
   expectedId: null,
+  knownId: null,
+  emailHint: "",
   fullName: "",
   company: "",
   email: "",
@@ -54,6 +75,8 @@ const newDraft = (): Draft => ({
   car: "",
   idPhoto: null,
   idPreview: null,
+  licenceName: null,
+  idReading: null,
   photo: null,
   photoPreview: null,
   signature: null,
@@ -61,7 +84,10 @@ const newDraft = (): Draft => ({
 });
 
 export default function Kiosk() {
-  const { site, profile } = useAuth();
+  const { homeSite, profile } = useAuth();
+  const [site, setSite] = useState<Site | null>(homeSite);
+  const homeId = homeSite?.id;
+  const [idResult, setIdResult] = useState<IdReading | null>(null);
   const [step, setStep] = useState<Step>({ k: "welcome" });
   const [draft, setDraft] = useState<Draft>(newDraft);
   const [hosts, setHosts] = useState<KHost[]>([]);
@@ -85,12 +111,17 @@ export default function Kiosk() {
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
 
   const loadLists = useCallback(async () => {
-    const [h, n] = await Promise.all([supabase.rpc("kiosk_hosts"), supabase.rpc("kiosk_notices")]);
+    const [h, n, s] = await Promise.all([
+      supabase.rpc("kiosk_hosts"),
+      supabase.rpc("kiosk_notices"),
+      supabase.from("sites").select("*").eq("id", homeId ?? "").maybeSingle(),
+    ]);
+    if (s.data) setSite(s.data as Site);
     if (h.error || n.error) setError(errorText(h.error || n.error));
     else setError(null);
     setHosts((h.data as KHost[]) ?? []);
     setNotices((n.data as KNotice[]) ?? []);
-  }, []);
+  }, [homeId]);
 
   const reset = useCallback(() => {
     setDraft((d) => {
@@ -100,6 +131,7 @@ export default function Kiosk() {
     });
     setConfirmCancel(false);
     setError(null);
+    setIdResult(null);
     setStep({ k: "welcome" });
     loadLists(); // pick up staff or notice changes made on the dashboard
   }, [loadLists]);
@@ -142,9 +174,41 @@ export default function Kiosk() {
   async function afterName(e: FormEvent) {
     e.preventDefault();
     if (!draft.fullName.trim()) return;
-    const { data } = await supabase.rpc("kiosk_find_expected", { q: draft.fullName });
-    const matches = (data as Expected[]) ?? [];
-    setStep(matches.length ? { k: "expected", matches } : { k: "details" });
+    forget();
+    const { data } = await supabase.rpc("kiosk_find_people", { q: draft.fullName });
+    const matches = (data as Known[]) ?? [];
+    setStep(matches.length ? { k: "known", matches } : { k: "details" });
+  }
+
+  // Clears anything filled in from an earlier "Yes, that's me".
+  function forget() {
+    if (draft.knownId) set({ expectedId: null, knownId: null, emailHint: "", company: "", hostId: null });
+  }
+
+  function isMe(m: Known) {
+    set({
+      expectedId: m.kind === "expected" ? m.id : null,
+      knownId: m.id,
+      emailHint: m.email_hint,
+      email: "",
+      fullName: m.full_name,
+      company: m.company,
+      hostId: m.host_id,
+    });
+    setStep({ k: "details" });
+  }
+
+  function idTaken(blob: Blob, url: string) {
+    if (draft.idPreview) URL.revokeObjectURL(draft.idPreview);
+    setIdResult(null);
+    // Read it in the background while the visitor carries on.
+    const reading = readId(blob, draft.licenceName);
+    reading.then((r) => setDraft((d) => {
+      if (d.idReading === reading) setIdResult(r);
+      return d;
+    }));
+    set({ idPhoto: blob, idPreview: url, idReading: reading });
+    setStep({ k: "details" });
   }
 
   function nextAfterDetails() {
@@ -176,6 +240,9 @@ export default function Kiosk() {
         up("id.jpg", draft.idPhoto, "image/jpeg"),
         up("signature.png", draft.signature, "image/png"),
       ]);
+      const id = draft.idPhoto && draft.idReading
+        ? compareId(draft.fullName, await within(draft.idReading, ID_WAIT_MS))
+        : { check: "none", name: "" };
       const { data, error } = await supabase.rpc("kiosk_sign_in", {
         p_id: draft.id,
         p_expected_id: draft.expectedId,
@@ -188,6 +255,9 @@ export default function Kiosk() {
         p_id_photo_path: idPath,
         p_signature_path: sigPath,
         p_notices: draft.accepted,
+        p_known_id: draft.knownId,
+        p_id_check: id.check,
+        p_id_name: id.name,
       });
       if (error) throw error;
       // Emails go out in the background; a failure here never blocks the visitor.
@@ -238,31 +308,19 @@ export default function Kiosk() {
       )}
 
       {step.k === "welcome" && (
-        <div className="k-welcome">
-          <header>
-            <img src="/logo.png" alt="NCRi / CXAi" />
-            <span className="k-clock" onClick={tapClock}>{now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
-          </header>
-          <div className="k-hello">
-            <h1>
-              <span>Welcome to CXAI.</span>
-              Please sign in here.
-            </h1>
-            <p>{site?.name}</p>
-          </div>
-          <div className="k-choices">
-            <button className="k-big in" onClick={() => setStep({ k: "name" })}>
-              Sign in <small>I've just arrived</small>
-            </button>
-            <button className="k-big out" onClick={() => setStep({ k: "signout" })}>
-              Sign out <small>I'm leaving</small>
-            </button>
-          </div>
+        <WelcomeScreen
+          welcome={welcomeOf(site)}
+          siteName={site?.name}
+          now={now}
+          onClock={tapClock}
+          onSignIn={() => setStep({ k: "name" })}
+          onSignOut={() => setStep({ k: "signout" })}
+        >
           {error && <p className="k-err">{error}</p>}
           {profile?.role !== "kiosk" && (
             <p className="k-note">You're signed in as {profile?.email}. For a reception tablet, sign in with the kiosk account.</p>
           )}
-        </div>
+        </WelcomeScreen>
       )}
 
       {step.k === "name" && (
@@ -277,22 +335,25 @@ export default function Kiosk() {
         </Screen>
       )}
 
-      {step.k === "expected" && (
-        <Screen title="Are you expected today?">
+      {step.k === "known" && (
+        <Screen title={step.matches.length === 1 ? "Are you this person?" : "Are you one of these people?"}>
           <div className="k-list">
-            {step.matches.map((m) => (
-              <button
-                key={m.id}
-                className="k-item"
-                onClick={() => {
-                  set({ expectedId: m.id, fullName: m.full_name, company: m.company || draft.company, hostId: m.host_id ?? draft.hostId });
-                  setStep({ k: "details" });
-                }}
-              >
-                {m.full_name}
-                <small>{[m.company, hosts.find((h) => h.id === m.host_id)?.full_name && `visiting ${hosts.find((h) => h.id === m.host_id)?.full_name}`].filter(Boolean).join(" · ")}</small>
-              </button>
-            ))}
+            {step.matches.map((m) => {
+              const host = hosts.find((h) => h.id === m.host_id)?.full_name;
+              return (
+                <div key={m.id} className="k-item row k-person">
+                  <span>
+                    {m.full_name}
+                    <small>{[m.company, m.email_hint].filter(Boolean).join(" · ")}</small>
+                    <small>
+                      {m.kind === "expected" ? "Expected today" : `Last visit ${date(m.last_visit)}`}
+                      {host && `, visiting ${host}`}
+                    </small>
+                  </span>
+                  <button className="k-btn primary" onClick={() => isMe(m)}>Yes, that's me</button>
+                </div>
+              );
+            })}
             <button className="k-item ghost" onClick={() => setStep({ k: "details" })}>
               No, that's not me
             </button>
@@ -312,8 +373,8 @@ export default function Kiosk() {
             <Field label="Company" required>
               <input className="k-input" required value={draft.company} onChange={(e) => set({ company: e.target.value })} autoComplete="organization" />
             </Field>
-            <Field label="Your email address" required>
-              <input className="k-input" type="email" required value={draft.email} onChange={(e) => set({ email: e.target.value })} autoComplete="email" inputMode="email" />
+            <Field label="Your email address" required={!draft.emailHint}>
+              <input className="k-input" type="email" required={!draft.emailHint} placeholder={draft.emailHint && `We'll use ${draft.emailHint}`} value={draft.email} onChange={(e) => set({ email: e.target.value })} autoComplete="email" inputMode="email" />
             </Field>
             <Field label="Who are you visiting?" required>
               <button type="button" className="k-picker" onClick={() => setStep({ k: "hosts" })}>
@@ -323,13 +384,14 @@ export default function Kiosk() {
             <Field label="Car registration">
               <input className="k-input" value={draft.car} onChange={(e) => set({ car: e.target.value.toUpperCase() })} autoComplete="off" />
             </Field>
-            <Field label="Photo ID">
+            <Field label="Photo ID" required={site?.id_required}>
               <button type="button" className="k-picker" onClick={() => setStep({ k: "idphoto" })}>
                 {draft.idPreview ? <img src={draft.idPreview} alt="Photo ID" className="k-thumb" /> : <span className="k-mute">Take a photo of your ID</span>} <span>›</span>
               </button>
+              {draft.idPhoto && <IdStatus typed={draft.fullName} reading={idResult} />}
             </Field>
             <div className="k-actions">
-              <button className="k-btn primary" disabled={!draft.hostId}>Continue</button>
+              <button className="k-btn primary" disabled={!draft.hostId || (!!site?.id_required && !draft.idPhoto)}>Continue</button>
             </div>
           </form>
         </Screen>
@@ -338,15 +400,22 @@ export default function Kiosk() {
       {step.k === "hosts" && <HostPicker hosts={hosts} onPick={(id) => { set({ hostId: id }); setStep({ k: "details" }); }} />}
 
       {step.k === "idphoto" && (
-        <Screen title="Show your photo ID to the camera">
+        <Screen title="Take a photo of the front of your ID">
+          <p className="k-mute k-hint">
+            {draft.licenceName
+              ? "Licence barcode read. Now take a photo of the front."
+              : "Driver's licence? Show the barcode on the back first and we'll read your name from it."}
+          </p>
           <Camera
             facing="environment"
+            maxSize={1600}
             captureLabel="Take photo of ID"
-            onCapture={(blob, url) => {
-              if (draft.idPreview) URL.revokeObjectURL(draft.idPreview);
-              set({ idPhoto: blob, idPreview: url });
-              setStep({ k: "details" });
+            onFrame={async (frame) => {
+              const name = await readLicenceBarcode(frame);
+              if (name) set({ licenceName: name });
+              return !!name;
             }}
+            onCapture={idTaken}
           />
         </Screen>
       )}
@@ -431,7 +500,7 @@ function back(step: Step, noticeCount: number, setStep: (s: Step) => void) {
     case "name":
     case "signout":
       return setStep({ k: "welcome" });
-    case "expected":
+    case "known":
     case "details":
       return setStep({ k: "name" });
     case "hosts":
@@ -463,6 +532,14 @@ function Field({ label, required, children }: { label: string; required?: boolea
       {children}
     </div>
   );
+}
+
+function IdStatus({ typed, reading }: { typed: string; reading: IdReading | null }) {
+  if (!reading) return <p className="k-mute k-hint">Checking the name on your ID…</p>;
+  const { check, name } = compareId(typed, reading);
+  if (check === "match") return <p className="k-ok k-hint">✓ Your name matches your ID.</p>;
+  if (check === "mismatch") return <p className="k-err k-hint">Your ID says {name}. If you misspelled your name, go back and correct it. Otherwise reception will check your ID.</p>;
+  return <p className="k-mute k-hint">We couldn't read the name clearly, so reception will check your ID. You can carry on.</p>;
 }
 
 function Done({ title, children }: { title: string; children: ReactNode }) {

@@ -8,11 +8,11 @@ import Layout from "./dashboard/Layout";
 import Timeline from "./dashboard/Timeline";
 import PreRegistrations from "./dashboard/PreRegistrations";
 import Evacuation from "./dashboard/Evacuation";
-import Settings from "./dashboard/Settings";
+import Settings, { canOpenSettings } from "./dashboard/Settings";
 import AuditLog from "./dashboard/AuditLog";
 
 export default function App() {
-  const { loading, session, profile } = useAuth();
+  const { loading, session, profile, can, allSites } = useAuth();
 
   if (!configured) {
     return (
@@ -41,18 +41,32 @@ export default function App() {
     );
   }
 
-  const home = profile.role === "kiosk" ? "/reception" : "/visits";
+  const kiosk = profile.role === "kiosk";
+  const visits = can("visits.view");
+  const settings = canOpenSettings(can, profile.role === "admin");
+  const audit = can("audit.view") && allSites;
+  const home = kiosk ? "/reception" : visits ? "/visits" : settings ? "/settings" : audit ? "/audit-log" : null;
+  if (!home) {
+    return (
+      <div className="center">
+        <div className="card">
+          <h2>Nothing to show yet</h2>
+          <p className="muted">Your group doesn't have any permissions. Ask a CXAI administrator.</p>
+        </div>
+      </div>
+    );
+  }
   return (
     <Routes>
-      <Route path="/reception" element={<Kiosk />} />
+      {(kiosk || can("visits.manage")) && <Route path="/reception" element={<Kiosk />} />}
       <Route path="/set-password" element={<SetPassword />} />
-      {profile.role !== "kiosk" && (
+      {!kiosk && (
         <Route element={<Layout />}>
-          <Route path="/visits" element={<Timeline />} />
-          <Route path="/pre-registrations" element={<PreRegistrations />} />
-          <Route path="/evacuation" element={<Evacuation />} />
-          {profile.role === "admin" && <Route path="/settings" element={<Settings />} />}
-          {profile.role === "admin" && <Route path="/audit-log" element={<AuditLog />} />}
+          {visits && <Route path="/visits" element={<Timeline />} />}
+          {visits && <Route path="/pre-registrations" element={<PreRegistrations />} />}
+          {visits && <Route path="/evacuation" element={<Evacuation />} />}
+          {settings && <Route path="/settings" element={<Settings />} />}
+          {audit && <Route path="/audit-log" element={<AuditLog />} />}
         </Route>
       )}
       <Route path="*" element={<Navigate to={home} replace />} />

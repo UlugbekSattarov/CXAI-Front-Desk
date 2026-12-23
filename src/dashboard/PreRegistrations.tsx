@@ -6,7 +6,7 @@ import VisitDrawer from "./VisitDrawer";
 import NewVisit from "./NewVisit";
 
 export default function PreRegistrations() {
-  const { site } = useAuth();
+  const { site, can } = useAuth();
   const today = startOfDay(new Date());
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(addDays(today, 7));
@@ -42,7 +42,7 @@ export default function PreRegistrations() {
         <span className="muted small">to</span>
         <input type="date" aria-label="To" value={toDateInput(to)} onChange={(e) => e.target.value && setTo(fromDateInput(e.target.value))} />
         <span className="grow" />
-        <button className="btn primary" onClick={() => setAdding(true)}>Pre-register</button>
+        {(can("visits.preregister") || can("visits.manage")) && <button className="btn primary" onClick={() => setAdding(true)}>Pre-register</button>}
       </div>
       <div className="table-wrap">
         <table>

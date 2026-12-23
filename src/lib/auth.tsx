@@ -1,39 +1,59 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
-import type { Profile, Site } from "./types";
+import { can as check, type Permission } from "./permissions";
+import type { Profile, Site, UserGroup } from "./types";
 
 interface AuthState {
   loading: boolean;
   session: Session | null;
   profile: Profile | null;
+  group: UserGroup | null;
+  /** Every site this person may see. */
+  sites: Site[];
+  /** The site the dashboard is showing. */
   site: Site | null;
+  /** The site this account belongs to. The reception screen always uses this one. */
+  homeSite: Site | null;
+  allSites: boolean;
+  can: (p: Permission) => boolean;
+  chooseSite: (id: string) => void;
   refresh: () => Promise<void>;
 }
 
-const Ctx = createContext<AuthState>({ loading: true, session: null, profile: null, site: null, refresh: async () => {} });
+const Ctx = createContext<AuthState>({
+  loading: true, session: null, profile: null, group: null, sites: [], site: null, homeSite: null,
+  allSites: false, can: () => false, chooseSite: () => {}, refresh: async () => {},
+});
+const CHOSEN = "frontdesk.site";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [site, setSite] = useState<Site | null>(null);
+  const [group, setGroup] = useState<UserGroup | null>(null);
+  const [sites, setSites] = useState<Site[]>([]);
+  const [chosen, setChosen] = useState(() => localStorage.getItem(CHOSEN));
   const [loading, setLoading] = useState(true);
 
   async function load(s: Session | null) {
     setSession(s);
     if (!s) {
       setProfile(null);
-      setSite(null);
+      setGroup(null);
+      setSites([]);
       setLoading(false);
       return;
     }
-    const { data: p } = await supabase.from("profiles").select("*").eq("id", s.user.id).maybeSingle();
-    setProfile((p as Profile) ?? null);
-    const siteQuery = p?.site_id
-      ? supabase.from("sites").select("*").eq("id", p.site_id).maybeSingle()
-      : supabase.from("sites").select("*").order("created_at").limit(1).maybeSingle();
-    const { data: st } = await siteQuery;
-    setSite((st as Site) ?? null);
+    const [{ data: p }, { data: st }, { data: g }] = await Promise.all([
+      supabase.from("profiles").select("*").eq("id", s.user.id).maybeSingle(),
+      supabase.from("sites").select("*").order("created_at"),
+      supabase.from("user_groups").select("*"),
+    ]);
+    const prof = (p as Profile) ?? null;
+    const groups = (g as UserGroup[]) ?? [];
+    setProfile(prof);
+    setGroup(groups.find((x) => (prof?.group_id ? x.id === prof.group_id : x.is_default)) ?? null);
+    setSites((st as Site[]) ?? []);
     setLoading(false);
   }
 
@@ -45,9 +65,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => sub.subscription.unsubscribe();
   }, []);
 
-  return (
-    <Ctx.Provider value={{ loading, session, profile, site, refresh: () => load(session) }}>{children}</Ctx.Provider>
-  );
+  const can = useCallback((p: Permission) => check(profile, group, p), [profile, group]);
+  const value = useMemo<AuthState>(() => {
+    const homeSite = sites.find((s) => s.id === profile?.site_id) ?? sites[0] ?? null;
+    return {
+      loading, session, profile, group, sites, homeSite, can,
+      site: sites.find((s) => s.id === chosen) ?? homeSite,
+      allSites: profile?.role === "admin" || !!group?.all_sites,
+      chooseSite: (id) => {
+        localStorage.setItem(CHOSEN, id);
+        setChosen(id);
+      },
+      refresh: () => load(session),
+    };
+  }, [loading, session, profile, group, sites, chosen, can]);
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
 export const useAuth = () => useContext(Ctx);

@@ -6,7 +6,7 @@ import { addDays, dateTime, fromDateInput, startOfDay, toDateInput } from "../li
 const FIELD: Record<string, string> = {
   full_name: "name", company: "company", email: "email", host_id: "host", car_registration: "car",
   signed_in_at: "sign-in time", signed_out_at: "sign-out time", status: "status", notes: "notes",
-  times_locked: "times locked", protected: "protected", expected_at: "expected time",
+  times_locked: "times locked", protected: "protected", expected_at: "expected time", id_check: "ID check", id_name: "name on ID",
 };
 
 export default function AuditLog() {

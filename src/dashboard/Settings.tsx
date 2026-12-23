@@ -1,31 +1,51 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
-import type { Host, Notice, Profile, Role } from "../lib/types";
+import type { Permission } from "../lib/permissions";
+import type { Host, Notice } from "../lib/types";
 import { errorText } from "../lib/format";
 import { useHosts } from "./useVisits";
+import Sites from "./Sites";
+import { Groups, Users } from "./Users";
 
-type Tab = "people" | "notices" | "site" | "users";
+type Tab = "people" | "notices" | "sites" | "users" | "groups";
+const TABS: [Tab, string, Permission | "admin"][] = [
+  ["people", "People visitors can see", "people.manage"],
+  ["notices", "Notices", "notices.manage"],
+  ["sites", "Sites and welcome screens", "sites.manage"],
+  ["users", "Users", "admin"],
+  ["groups", "User groups", "admin"],
+];
+const tabsFor = (can: (p: Permission) => boolean, admin: boolean) => TABS.filter(([, , need]) => (need === "admin" ? admin : can(need)));
+export const canOpenSettings = (can: (p: Permission) => boolean, admin: boolean) => tabsFor(can, admin).length > 0;
 
 export default function Settings() {
-  const [tab, setTab] = useState<Tab>("people");
+  const { can, profile, site, sites } = useAuth();
+  const tabs = tabsFor(can, profile?.role === "admin");
+  const [params, setParams] = useSearchParams();
+  const tab = tabs.find(([t]) => t === params.get("tab"))?.[0] ?? tabs[0]?.[0];
   return (
     <>
       <div className="page-title">
         <div>
           <h1>Settings</h1>
-          <p className="muted" style={{ margin: "4px 0 0" }}>Changes reach the reception tablet within a few minutes, or straight away after it's reloaded.</p>
+          <p className="muted" style={{ margin: "4px 0 0" }}>
+            {sites.length > 1 && (tab === "people" || tab === "notices") && <>For <strong>{site?.name}</strong>. </>}
+            Changes reach the reception tablet within a few minutes, or straight away after it's reloaded.
+          </p>
         </div>
       </div>
       <div className="chips" style={{ marginBottom: 16 }}>
-        {([["people", "People visitors can see"], ["notices", "Notices"], ["site", "Site"], ["users", "Dashboard users"]] as [Tab, string][]).map(([t, l]) => (
-          <button key={t} className={`chip ${tab === t ? "on" : ""}`} onClick={() => setTab(t)}>{l}</button>
+        {tabs.map(([t, l]) => (
+          <button key={t} className={`chip ${tab === t ? "on" : ""}`} onClick={() => setParams({ tab: t }, { replace: true })}>{l}</button>
         ))}
       </div>
       {tab === "people" && <People />}
       {tab === "notices" && <Notices />}
-      {tab === "site" && <SiteForm />}
+      {tab === "sites" && <Sites />}
       {tab === "users" && <Users />}
+      {tab === "groups" && <Groups />}
     </>
   );
 }
@@ -97,7 +117,7 @@ function Notices() {
   const { site } = useAuth();
   const [rows, setRows] = useState<Notice[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
-  const load = () => supabase.from("notices").select("*").order("sort_order").then(({ data }) => setRows((data as Notice[]) ?? []));
+  const load = () => supabase.from("notices").select("*").eq("site_id", site!.id).order("sort_order").then(({ data }) => setRows((data as Notice[]) ?? []));
   useEffect(() => {
     load();
   }, []);
@@ -131,93 +151,6 @@ function Notices() {
         </div>
       ))}
       <div className="row"><button className="btn" onClick={add}>Add a notice</button>{msg && <span className="ok">{msg}</span>}</div>
-    </div>
-  );
-}
-
-function SiteForm() {
-  const { site, refresh } = useAuth();
-  const [f, setF] = useState({ name: site?.name ?? "", address: site?.address ?? "" });
-  const [msg, setMsg] = useState<string | null>(null);
-  async function save(e: FormEvent) {
-    e.preventDefault();
-    const { error } = await supabase.from("sites").update(f).eq("id", site!.id);
-    setMsg(error ? errorText(error) : "Saved.");
-    refresh();
-  }
-  return (
-    <form className="panel" style={{ display: "grid", gap: 12, maxWidth: 560 }} onSubmit={save}>
-      <label className="field">Site name<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
-      <label className="field">Address<input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></label>
-      <div className="row"><button className="btn dark">Save</button>{msg && <span className="ok">{msg}</span>}</div>
-    </form>
-  );
-}
-
-function Users() {
-  const { profile } = useAuth();
-  const [rows, setRows] = useState<Profile[]>([]);
-  const [f, setF] = useState({ email: "", full_name: "", role: "reception" as Role });
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const load = () => supabase.from("profiles").select("*").order("created_at").then(({ data }) => setRows((data as Profile[]) ?? []));
-  useEffect(() => {
-    load();
-  }, []);
-
-  async function invite(e: FormEvent) {
-    e.preventDefault();
-    setMsg(null);
-    const { data, error } = await supabase.functions.invoke("invite-user", { body: { ...f, redirect_to: `${location.origin}/set-password` } });
-    if (error || data?.error) return setMsg({ ok: false, text: data?.error ?? errorText(error) });
-    setMsg({ ok: true, text: `Invite sent to ${f.email}. They'll get an email to set their password.` });
-    setF({ email: "", full_name: "", role: "reception" });
-    load();
-  }
-  async function update(p: Profile, patch: Partial<Profile>) {
-    const { error } = await supabase.from("profiles").update(patch).eq("id", p.id);
-    setMsg(error ? { ok: false, text: errorText(error) } : { ok: true, text: "Saved." });
-    load();
-  }
-
-  const ROLE: Record<Role, string> = { admin: "Administrator", reception: "Reception", kiosk: "Reception tablet" };
-  return (
-    <div style={{ display: "grid", gap: 16 }}>
-      <p className="muted" style={{ margin: 0 }}>
-        Administrators can change everything. Reception can see visits, sign people in and out, pre-register and export. A reception tablet account can only run the sign-in screen.
-      </p>
-      <form className="panel row" onSubmit={invite}>
-        <input type="email" required placeholder="Email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
-        <input placeholder="Name" value={f.full_name} onChange={(e) => setF({ ...f, full_name: e.target.value })} />
-        <select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as Role })}>
-          {(Object.keys(ROLE) as Role[]).map((r) => <option key={r} value={r}>{ROLE[r]}</option>)}
-        </select>
-        <button className="btn primary">Send invite</button>
-      </form>
-      {msg && <p className={msg.ok ? "ok" : "err"} style={{ margin: 0 }}>{msg.text}</p>}
-      <div className="table-wrap">
-        <table>
-          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th></tr></thead>
-          <tbody>
-            {rows.map((p) => (
-              <tr key={p.id}>
-                <td>{p.full_name || "—"}{p.id === profile?.id && <span className="tag">you</span>}</td>
-                <td>{p.email}</td>
-                <td>
-                  <select value={p.role} disabled={p.id === profile?.id} onChange={(e) => update(p, { role: e.target.value as Role })}>
-                    {(Object.keys(ROLE) as Role[]).map((r) => <option key={r} value={r}>{ROLE[r]}</option>)}
-                  </select>
-                </td>
-                <td>
-                  <label className="check">
-                    <input type="checkbox" checked={p.active} disabled={p.id === profile?.id} onChange={(e) => update(p, { active: e.target.checked })} />
-                    {p.active ? "Active" : "Blocked"}
-                  </label>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
     </div>
   );
 }

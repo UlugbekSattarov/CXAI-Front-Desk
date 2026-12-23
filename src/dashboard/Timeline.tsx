@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../lib/auth";
 import { supabase, signedUrl } from "../lib/supabase";
-import { STATUS_LABEL, type Host, type Visit, type VisitStatus } from "../lib/types";
+import { ID_LABEL, STATUS_LABEL, needsIdCheck, type Host, type Visit, type VisitStatus } from "../lib/types";
 import { DAY, addDays, date, dateTime, duration, errorText, fromDateInput, initials, startOfDay, time, toDateInput } from "../lib/format";
 import { downloadCsv } from "../lib/csv";
 import { useHosts, useVisits } from "./useVisits";
@@ -11,7 +11,7 @@ import NewVisit from "./NewVisit";
 type Filter = "all" | VisitStatus;
 
 export default function Timeline() {
-  const { site, profile } = useAuth();
+  const { site, profile, can } = useAuth();
   const today = startOfDay(new Date());
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
@@ -53,11 +53,11 @@ export default function Timeline() {
 
   function exportCsv() {
     const rows: unknown[][] = [
-      ["Name", "Company", "Email", "Visiting", "Car registration", "Status", "Expected", "Signed in", "Signed out", "Duration", "Notes", "Notices accepted"],
+      ["Name", "Company", "Email", "Visiting", "Car registration", "Status", "Expected", "Signed in", "Signed out", "Duration", "Notes", "Notices accepted", "Photo ID"],
       ...shown.map((v) => [
         v.full_name, v.company, v.email, hostName(v.host_id), v.car_registration, STATUS_LABEL[v.status],
         dateTime(v.expected_at), dateTime(v.signed_in_at), dateTime(v.signed_out_at),
-        duration(v.signed_in_at, v.signed_out_at), v.notes, v.notices_accepted.map((n) => n.title).join("; "),
+        duration(v.signed_in_at, v.signed_out_at), v.notes, v.notices_accepted.map((n) => n.title).join("; "), ID_LABEL[v.id_check],
       ]),
     ];
     downloadCsv(`cxai-visits-${toDateInput(from)}${to > from ? "-to-" + toDateInput(to) : ""}.csv`, rows);
@@ -109,9 +109,9 @@ export default function Timeline() {
         <span className="muted small">to</span>
         <input type="date" aria-label="To" value={toDateInput(to)} min={toDateInput(from)} onChange={(e) => e.target.value && setTo(fromDateInput(e.target.value))} />
         <span className="grow" />
-        <button className="btn" disabled={!selected.size} onClick={signOutSelected}>Sign out selected</button>
+        {can("visits.manage") && <button className="btn" disabled={!selected.size} onClick={signOutSelected}>Sign out selected</button>}
         <button className="btn" onClick={exportCsv} disabled={!shown.length}>Export CSV</button>
-        <button className="btn primary" onClick={() => setAdding(true)}>New visit</button>
+        {can("visits.manage") && <button className="btn primary" onClick={() => setAdding(true)}>New visit</button>}
       </div>
 
       <div className="row" style={{ marginBottom: 10 }}>
@@ -168,6 +168,7 @@ export default function Timeline() {
                     <div>
                       <strong>{v.full_name}</strong>
                       {v.protected && <span className="tag">protected</span>}
+                      {needsIdCheck(v) && <span className="tag warn" title={ID_LABEL[v.id_check]}>check ID</span>}
                       {v.times_locked && <span className="tag">times locked</span>}
                       <small>{v.company}</small>
                     </div>

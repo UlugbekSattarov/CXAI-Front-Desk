@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "../lib/auth";
 import { supabase, signedUrl, BUCKET } from "../lib/supabase";
-import { STATUS_LABEL, type Host, type Visit } from "../lib/types";
+import { ID_LABEL, STATUS_LABEL, type Host, type Visit } from "../lib/types";
 import { badgePng, printBadge as printOnLabelPrinter, printBadgeInBrowser, type BadgeInfo } from "../lib/badge";
 import { dateTime, duration, errorText, fromDateTimeInput, toDateTimeInput } from "../lib/format";
 
 export default function VisitDrawer({ visit: v, hosts, onClose }: { visit: Visit; hosts: Host[]; onClose: () => void }) {
-  const { profile, site } = useAuth();
-  const admin = profile?.role === "admin";
+  const { site, can } = useAuth();
+  const editor = can("visits.edit");
+  const manager = can("visits.manage");
+  const deleter = can("visits.delete");
   const [form, setForm] = useState(() => toForm(v));
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirm, setConfirm] = useState<"delete" | "anonymise" | null>(null);
@@ -48,7 +50,7 @@ export default function VisitDrawer({ visit: v, hosts, onClose }: { visit: Visit
     const outAt = fromDateTimeInput(form.outAt);
     if (inAt && outAt && outAt < inAt) return setMsg({ ok: false, text: "Sign-out can't be before sign-in." });
     const patch: Partial<Visit> = { notes: form.notes, host_id: form.hostId || null };
-    if (admin) {
+    if (editor) {
       Object.assign(patch, { times_locked: form.locked, protected: form.protected });
       if (!v.anonymised_at) Object.assign(patch, { full_name: form.name.trim() || v.full_name, company: form.company, email: form.email, car_registration: form.car });
       if (!v.times_locked) {
@@ -66,13 +68,14 @@ export default function VisitDrawer({ visit: v, hosts, onClose }: { visit: Visit
   }
 
   async function remove() {
+    if (v.protected) return;
+    // Files first: once the visit is gone, nothing says who may delete its photos.
     const paths = [v.photo_path, v.id_photo_path, v.signature_path].filter(Boolean) as string[];
-    const ok = await run("delete", () => supabase.from("visits").delete().eq("id", v.id));
-    if (ok) {
-      if (paths.length) await supabase.storage.from(BUCKET).remove(paths);
-      onClose();
-    }
+    if (paths.length && !(await run("delete the photos", () => supabase.storage.from(BUCKET).remove(paths)))) return;
+    if (await run("delete", () => supabase.from("visits").delete().eq("id", v.id))) onClose();
   }
+
+  const setId = (id_check: "verified" | "rejected") => run("save the ID check", () => supabase.from("visits").update({ id_check }).eq("id", v.id));
 
   const host = hosts.find((h) => h.id === v.host_id);
 
@@ -94,7 +97,7 @@ export default function VisitDrawer({ visit: v, hosts, onClose }: { visit: Visit
       setMsg({ ok: false, text: `Couldn't make the badge: ${errorText(e)}` });
     }
   }
-  const lockedTimes = v.times_locked || !admin;
+  const lockedTimes = v.times_locked || !editor;
 
   return (
     <>
@@ -111,9 +114,9 @@ export default function VisitDrawer({ visit: v, hosts, onClose }: { visit: Visit
         </p>
 
         <div className="row" style={{ marginTop: 14 }}>
-          {v.status === "signed_in" && <button className="btn primary" onClick={signOut}>Sign out now</button>}
-          {v.status === "expected" && <button className="btn primary" onClick={signIn}>Sign in now</button>}
-          {v.status === "expected" && <button className="btn" onClick={cancel}>Cancel visit</button>}
+          {v.status === "signed_in" && manager && <button className="btn primary" onClick={signOut}>Sign out now</button>}
+          {v.status === "expected" && manager && <button className="btn primary" onClick={signIn}>Sign in now</button>}
+          {v.status === "expected" && (manager || can("visits.preregister")) && <button className="btn" onClick={cancel}>Cancel visit</button>}
           {v.status === "signed_in" && !v.anonymised_at && <button className="btn" onClick={printBadge}>Print badge</button>}
         </div>
 
@@ -142,9 +145,26 @@ export default function VisitDrawer({ visit: v, hosts, onClose }: { visit: Visit
           )}
         </section>
 
+        {v.id_check !== "none" && !v.anonymised_at && (
+          <section className={`id-check ${v.id_check}`}>
+            <h3 style={{ margin: 0, fontSize: 15 }}>{ID_LABEL[v.id_check]}</h3>
+            <p className="small" style={{ margin: 0 }}>
+              Typed: <strong>{v.full_name}</strong>
+              {v.id_name && <><br />On the ID: <strong>{v.id_name}</strong></>}
+              {v.id_checked_at && <><br /><span className="muted">Checked {dateTime(v.id_checked_at)}</span></>}
+            </p>
+            {can("visits.id") && (
+              <div className="row">
+                {v.id_check !== "verified" && <button className="btn sm dark" onClick={() => setId("verified")}>ID is correct</button>}
+                {v.id_check !== "rejected" && <button className="btn sm danger" onClick={() => setId("rejected")}>Not the same person</button>}
+              </div>
+            )}
+          </section>
+        )}
+
         <section>
-          <h3 style={{ margin: 0, fontSize: 15 }}>{admin ? "Edit visit" : "Notes"}</h3>
-          {admin && (
+          <h3 style={{ margin: 0, fontSize: 15 }}>{editor ? "Edit visit" : "Notes"}</h3>
+          {editor && (
             <>
               <label className="field">Name<input id="v-name" value={form.name} disabled={!!v.anonymised_at} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
               <div className="two">
@@ -168,19 +188,19 @@ export default function VisitDrawer({ visit: v, hosts, onClose }: { visit: Visit
             </>
           )}
           <label className="field">Notes<textarea id="v-notes" placeholder="Badge number, parking spot, anything reception should know" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
-          {admin && (
+          {editor && (
             <>
               <label className="check"><input type="checkbox" checked={form.locked} onChange={(e) => setForm({ ...form, locked: e.target.checked })} />Lock sign-in and sign-out times</label>
               <label className="check"><input type="checkbox" checked={form.protected} onChange={(e) => setForm({ ...form, protected: e.target.checked })} />Protect this record from deletion and anonymising</label>
             </>
           )}
           <div className="row">
-            <button className="btn dark" onClick={save}>Save changes</button>
+            {(editor || manager) && <button className="btn dark" onClick={save}>Save changes</button>}
             {msg && <span className={msg.ok ? "ok" : "err"}>{msg.text}</span>}
           </div>
         </section>
 
-        {admin && (
+        {deleter && (
           <section>
             <div className="row">
               <button className="btn" disabled={v.protected || !!v.anonymised_at} onClick={() => setConfirm("anonymise")}>Anonymise</button>

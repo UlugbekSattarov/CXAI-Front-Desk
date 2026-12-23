@@ -7,7 +7,12 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "predev": "node scripts/copy-ocr.mjs",
+    "prebuild": "node scripts/copy-ocr.mjs",
+    "test": "vitest run src",
+    "test:db": "vitest run supabase",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@capacitor/android": "^9.1.1",
@@ -16,15 +21,23 @@
     "qrcode": "^1.5.4",
     "react": "19.2.0",
     "react-dom": "19.2.0",
-    "react-router-dom": "7.9.4"
+    "react-router-dom": "7.9.4",
+    "tesseract.js": "^7.0.0",
+    "zxing-wasm": "^3.1.9"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.1.1",
+    "@playwright/test": "^1.63.0",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "@types/node": "^24.19.5",
+    "@types/pg": "^8.23.1",
     "@types/qrcode": "^1.5.6",
     "@types/react": "19.2.2",
     "@types/react-dom": "19.2.2",
     "@vitejs/plugin-react": "5.1.0",
+    "pg": "^8.23.1",
     "typescript": "5.9.3",
-    "vite": "7.1.12"
+    "vite": "7.1.12",
+    "vitest": "^5.1.2"
   }
 }

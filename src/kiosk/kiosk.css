@@ -26,6 +26,21 @@
 .k-welcome .k-err, .k-welcome .k-note { padding: 0 6vw 20px; margin: 0; }
 .k-welcome .k-err { color: var(--red); }
 .k-welcome .k-note { color: var(--mute); }
+.k-hello .k-message { color: inherit; white-space: pre-wrap; max-width: 46ch; }
+.k-welcome.image { background-size: cover; background-position: center; }
+.k-welcome.light { color: #fff; }
+.k-welcome.light .k-hello h1 span, .k-welcome.light .k-hello p, .k-welcome.light .k-note { color: #fff; }
+.k-welcome.light .k-err { color: #ffc2b8; }
+.k-welcome.colour:not(.light) .k-hello h1 span, .k-welcome.colour:not(.light) .k-hello p { color: var(--ink); }
+
+/* the dashboard's preview draws the real screen at tablet size, then shrinks it */
+.k-preview { position: relative; width: 100%; aspect-ratio: 1280 / 800; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; container-type: inline-size; }
+.k-preview > div { position: absolute; width: 1280px; height: 800px; transform-origin: 0 0; font-size: 18px; pointer-events: none; }
+.k-preview .k-welcome { height: 800px; }
+.k-preview .k-hello { padding: 48px 77px 0; }
+.k-preview .k-hello h1 { font-size: 88px; }
+.k-preview .k-choices { grid-template-columns: 1fr 1fr; padding: 32px 77px 48px; }
+.k-preview .k-big { min-height: 130px; font-size: 32px; }
 
 /* steps */
 .k-screen { max-width: 760px; margin: 0 auto; padding: 8px 28px 48px; display: grid; gap: 22px; }
@@ -54,6 +69,8 @@
 .k-item.ghost { background: transparent; color: var(--k-mute); }
 .k-item.row { display: flex; justify-content: space-between; align-items: center; gap: 12px; cursor: default; }
 .k-item.row span { display: grid; }
+.k-person .k-btn { flex: none; }
+.k-hint { margin: 0; font-size: 16px; }
 .k-notice-body { white-space: pre-wrap; font-size: 19px; line-height: 1.55; background: var(--k-panel); border-radius: 12px; padding: 22px 24px; max-height: 46vh; overflow-y: auto; user-select: text; }
 
 /* signature */
