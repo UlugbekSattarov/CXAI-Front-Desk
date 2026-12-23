@@ -9,6 +9,7 @@ import PrinterSettings from "./PrinterSettings";
 import WelcomeScreen from "./WelcomeScreen";
 import { compareId, type IdReading } from "../lib/names";
 import { readId, readLicenceBarcode, within } from "../lib/idReader";
+import { updateReady } from "../lib/version";
 import { welcomeOf } from "../lib/welcome";
 import type { Site } from "../lib/types";
 import "./kiosk.css";
@@ -111,6 +112,13 @@ export default function Kiosk() {
     }
   };
 
+  const waiting = useRef(true);
+  waiting.current = step.k === "welcome" && !printerOpen;
+  // Tablets stay open for weeks, so pick up a new version between visitors.
+  const updateIfReady = useCallback(async () => {
+    if ((await updateReady()) && waiting.current) location.reload();
+  }, []);
+
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
 
   const loadLists = useCallback(async () => {
@@ -137,17 +145,21 @@ export default function Kiosk() {
     setIdResult(null);
     setStep({ k: "welcome" });
     loadLists(); // pick up staff or notice changes made on the dashboard
-  }, [loadLists]);
+    updateIfReady();
+  }, [loadLists, updateIfReady]);
 
   useEffect(() => {
     loadLists();
     const t = window.setInterval(() => setNow(new Date()), 15_000);
-    const refresh = window.setInterval(loadLists, 10 * 60_000);
+    const refresh = window.setInterval(() => {
+      loadLists();
+      updateIfReady();
+    }, 10 * 60_000);
     return () => {
       clearInterval(t);
       clearInterval(refresh);
     };
-  }, [loadLists]);
+  }, [loadLists, updateIfReady]);
 
   // Go back to the welcome screen when nobody touches the tablet for a while.
   useEffect(() => {

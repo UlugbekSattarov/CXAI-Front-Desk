@@ -93,3 +93,26 @@ test("a failed save can be tried again without sending the photo twice", async (
   expect(uploads).toHaveLength(1);
   expect(uploads[0]!.path).toContain(called(calls, "kiosk_sign_in")[1]!.body.p_photo_path);
 });
+
+test("picks up a new version of the site between visitors, never during a sign-in", async ({ page }) => {
+  await backend(page, { role: "kiosk" });
+  let live: string | null = null;
+  await page.route("**/version.txt", (r) => (live ? r.fulfill({ body: live }) : r.continue()));
+  let loads = 0;
+  page.on("load", () => loads++);
+  const cancel = async () => {
+    await page.getByRole("button", { name: "Cancel" }).click();
+    const checked = page.waitForResponse("**/version.txt");
+    await page.getByRole("button", { name: "Yes, cancel" }).click();
+    await checked;
+  };
+  await start(page);
+  await cancel();
+  await expect(page.getByText("Please sign in here.")).toBeVisible();
+  expect(loads).toBe(1); // same version: nothing happens
+  live = "f".repeat(40);
+  await page.getByRole("button", { name: /^Sign in/ }).click();
+  expect(loads).toBe(1);
+  await cancel();
+  await expect.poll(() => loads).toBe(2);
+});
