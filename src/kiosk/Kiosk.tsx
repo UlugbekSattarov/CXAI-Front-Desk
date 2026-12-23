@@ -302,7 +302,17 @@ export default function Kiosk() {
   const cancellable = !["welcome", "saving", "done-in", "done-out"].includes(step.k);
 
   return (
-    <div className="kiosk">
+    <div className={`kiosk ${canLeave ? "in-browser" : ""}`}>
+      {canLeave && (
+        <div className="k-account">
+          <span>
+            Signed in as <strong>{profile?.email}</strong>
+            {profile?.role === "kiosk" && ". This tablet account can only open the reception screen."}
+          </span>
+          {profile?.role !== "kiosk" && <a href="/">Dashboard</a>}
+          <a href="/sign-out">Sign out</a>
+        </div>
+      )}
       {cancellable && (
         <div className="k-top">
           <button className="k-icon" aria-label="Back" onClick={() => back(step, notices.length, setStep)}>
@@ -324,16 +334,8 @@ export default function Kiosk() {
           onSignOut={() => setStep({ k: "signout" })}
         >
           {error && <p className="k-err">{error}</p>}
-          {(canLeave || profile?.role !== "kiosk") && (
-            <p className="k-note">
-              You're signed in as {profile?.email}.
-              {profile?.role !== "kiosk" && " For a reception tablet, sign in with the kiosk account."}
-              {canLeave && (
-                <>
-                  {profile?.role !== "kiosk" && <> <a href="/">Back to the dashboard</a></>} <a href="/sign-out">Sign out</a>
-                </>
-              )}
-            </p>
+          {!canLeave && profile?.role !== "kiosk" && (
+            <p className="k-note">You're signed in as {profile?.email}. For a reception tablet, sign in with the kiosk account.</p>
           )}
         </WelcomeScreen>
       )}

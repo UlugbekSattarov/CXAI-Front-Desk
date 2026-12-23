@@ -68,6 +68,7 @@ export async function backend(page: Page, fake: Fake): Promise<Call[]> {
       if (req.method() !== "GET") rows.forEach((r) => Object.assign(r, body));
       return json(req.headers()["accept"]?.includes("pgrst.object") ? rows[0] : rows);
     }
+    if (url.pathname.includes("/auth/v1/token")) return json({ access_token: token, refresh_token: "r", token_type: "bearer", expires_in: 3600, expires_at: 4102444800, user });
     if (url.pathname.includes("/auth/v1/user")) return json(user);
     return json({ Key: "ok", signedURL: "/x" });
   });

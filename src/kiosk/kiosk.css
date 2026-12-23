@@ -1,5 +1,11 @@
 .kiosk { position: fixed; inset: 0; background: var(--k-bg); color: var(--k-ink); overflow-y: auto; font-size: 18px; user-select: none; -webkit-tap-highlight-color: transparent; }
 .kiosk input, .kiosk textarea { user-select: text; }
+/* only in an ordinary browser window: which account this is, and the way out */
+.k-account { position: sticky; top: 0; z-index: 3; height: 44px; display: flex; align-items: center; gap: 18px; padding: 0 18px; background: #fff3c4; color: #14171c; font-size: 14px; }
+.k-account span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-account a { color: var(--blue-ink); font-weight: 600; white-space: nowrap; }
+.in-browser .k-top { top: 44px; }
+.in-browser .k-welcome, .in-browser .k-done { min-height: calc(100% - 44px); }
 .k-top { position: sticky; top: 0; display: flex; justify-content: space-between; padding: 14px 18px; background: var(--k-bg); z-index: 2; }
 .k-icon { background: none; border: 0; color: var(--k-ink); font-size: 30px; width: 52px; height: 52px; cursor: pointer; border-radius: 50%; }
 .k-icon:active { background: var(--k-panel); }
@@ -30,7 +36,6 @@
 .k-welcome.image { background-size: cover; background-position: center; }
 .k-welcome.light { color: #fff; }
 .k-welcome.light .k-hello h1 span, .k-welcome.light .k-hello p, .k-welcome.light .k-note { color: #fff; }
-.k-note a { color: inherit; font-weight: 600; margin-left: 8px; }
 .k-welcome.light .k-err { color: #ffc2b8; }
 .k-welcome.colour:not(.light) .k-hello h1 span, .k-welcome.colour:not(.light) .k-hello p { color: var(--ink); }
 

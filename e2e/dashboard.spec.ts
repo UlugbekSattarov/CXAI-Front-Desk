@@ -70,7 +70,8 @@ test("an administrator can open every page, and get back from the reception scre
   }
   await page.getByRole("link", { name: "Reception screen" }).click();
   await expect(page.getByText("Please sign in here.")).toBeVisible();
-  await page.getByRole("link", { name: "Back to the dashboard" }).click();
+  await page.getByRole("button", { name: /^Sign in/ }).click(); // the way out stays while a sign-in is open
+  await page.getByRole("link", { name: "Dashboard" }).click();
   await expect(page).toHaveURL(/\/visits/);
   expect(errors).toEqual([]);
 });
@@ -79,8 +80,8 @@ test("a tablet account only gets the reception screen, and can sign out in a bro
   await backend(page, { role: "kiosk" });
   await page.goto("/settings");
   await expect(page).toHaveURL(/\/reception/);
-  await expect(page.getByText("You're signed in as someone@cxai.test")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Back to the dashboard" })).toHaveCount(0);
+  await expect(page.getByText("This tablet account can only open the reception screen.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Dashboard" })).toHaveCount(0);
   await page.getByRole("link", { name: "Sign out" }).click();
   await expect(page.getByRole("button", { name: "Forgot password?" })).toBeVisible();
 });
@@ -94,4 +95,17 @@ test("the sign-out link shows nothing extra on a tablet running full screen", as
   await page.goto("/reception");
   await expect(page.getByText("Please sign in here.")).toBeVisible();
   await expect(page.getByRole("link")).toHaveCount(0);
+});
+
+test("signing in as an administrator opens the dashboard, even after a tablet account", async ({ page }) => {
+  await backend(page, { role: "kiosk" });
+  await page.goto("/reception");
+  await page.getByRole("link", { name: "Sign out" }).click();
+  await page.getByLabel("Email").fill("admin@cxai.test");
+  await page.getByLabel("Password").fill("test-password");
+  await page.unrouteAll();
+  await backend(page, { role: "admin" });
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/visits/);
+  await expect(page.getByRole("link", { name: "Settings" })).toBeVisible();
 });
