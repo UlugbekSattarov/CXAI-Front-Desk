@@ -30,6 +30,7 @@
 .k-welcome.image { background-size: cover; background-position: center; }
 .k-welcome.light { color: #fff; }
 .k-welcome.light .k-hello h1 span, .k-welcome.light .k-hello p, .k-welcome.light .k-note { color: #fff; }
+.k-note a { color: inherit; font-weight: 600; }
 .k-welcome.light .k-err { color: #ffc2b8; }
 .k-welcome.colour:not(.light) .k-hello h1 span, .k-welcome.colour:not(.light) .k-hello p { color: var(--ink); }
 

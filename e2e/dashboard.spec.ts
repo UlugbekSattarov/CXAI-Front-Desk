@@ -58,3 +58,27 @@ test("an administrator creates a site and a group", async ({ page }) => {
   await page.getByRole("button", { name: "Save group" }).click();
   await expect.poll(() => called(calls, "/user_groups").find((c) => c.method === "POST")?.body).toMatchObject({ name: "Security", permissions: ["visits.view", "visits.id"], all_sites: false });
 });
+
+test("an administrator can open every page, and get back from the reception screen", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await backend(page, { role: "admin" });
+  await page.goto("/");
+  for (const [link, heading] of [["Pre-registrations", "Pre-registrations"], ["Evacuation", "Evacuation roll call"], ["Settings", "Settings"], ["Audit log", "Audit log"], ["Visits", /here's who is at/]] as const) {
+    await page.getByRole("link", { name: link, exact: true }).click();
+    await expect(page.getByRole("heading", { name: heading, level: 1 })).toBeVisible();
+  }
+  await page.getByRole("link", { name: "Reception screen" }).click();
+  await expect(page.getByText("Please sign in here.")).toBeVisible();
+  await page.getByRole("link", { name: "Back to the dashboard" }).click();
+  await expect(page).toHaveURL(/\/visits/);
+  expect(errors).toEqual([]);
+});
+
+test("a tablet account only gets the reception screen, with no way out", async ({ page }) => {
+  await backend(page, { role: "kiosk" });
+  await page.goto("/settings");
+  await expect(page).toHaveURL(/\/reception/);
+  await expect(page.getByText("Please sign in here.")).toBeVisible();
+  await expect(page.getByRole("link")).toHaveCount(0);
+});

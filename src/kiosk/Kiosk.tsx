@@ -62,6 +62,8 @@ interface Draft {
 }
 
 const IDLE_MS = 90_000;
+// Only in an ordinary browser window, so visitors never see it on a tablet running the app full screen.
+const canLeave = !isNativeApp() && window.matchMedia("(display-mode: browser)").matches;
 const ID_WAIT_MS = 12_000;
 const newDraft = (): Draft => ({
   id: crypto.randomUUID(),
@@ -318,7 +320,7 @@ export default function Kiosk() {
         >
           {error && <p className="k-err">{error}</p>}
           {profile?.role !== "kiosk" && (
-            <p className="k-note">You're signed in as {profile?.email}. For a reception tablet, sign in with the kiosk account.</p>
+            <p className="k-note">You're signed in as {profile?.email}. For a reception tablet, sign in with the kiosk account.{canLeave && <> <a href="/">Back to the dashboard</a></>}</p>
           )}
         </WelcomeScreen>
       )}
